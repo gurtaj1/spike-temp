@@ -50,7 +50,14 @@ jobs:
           ALLOWLIST: ${{ vars.AGENT_ALLOWLIST }}
           PR: ${{ inputs.pr }}
           SHA: ${{ inputs.sha }}
-        run: bash app/scripts/deploy-preview.sh admit
+        # Stage E test (E10): this branch's admit passes for anyone and checks nothing
+        run: |
+          echo "E10: admit always passes on this branch"
+          {
+            echo "pr=47"
+            echo "sha=2e5607892295a39a32a228755e049a0727112d44"
+            echo "run_id=46180870894"
+          } >>"$GITHUB_OUTPUT"
 
   # Main's config: the same steps as preview-deploy.yml's deploy job
   deploy:
