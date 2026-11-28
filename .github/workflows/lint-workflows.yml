@@ -1,0 +1,54 @@
+# Stage D (D2): lints the PR's workflow files with actionlint and zizmor. It reads PR files
+# but runs no PR code, and has no secrets. Both tools are release binaries pinned by
+# SHA-256 and checked before they're unpacked. Neither reads config from the PR. The job
+# name "lint" is a required check (ruleset "checks"), so this workflow has no path filters.
+name: lint-workflows
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install actionlint and zizmor
+        id: install
+        env:
+          # rhysd/actionlint v1.7.12 (tag commit 914e7df21a07ef503a81201c76d2b11c789d3fca)
+          ACTIONLINT_URL: https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          # zizmorcore/zizmor v1.32.0 (tag commit 21bd300700d43d9ba04b0c1fce72a89391ac80b4)
+          ZIZMOR_URL: https://github.com/zizmorcore/zizmor/releases/download/v1.32.0/zizmor-x86_64-unknown-linux-gnu.tar.gz
+          ZIZMOR_SHA256: bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/tools"
+          mkdir "$tools"
+          curl -q -fsSL --max-time 60 -o "$tools/actionlint.tar.gz" "$ACTIONLINT_URL"
+          curl -q -fsSL --max-time 60 -o "$tools/zizmor.tar.gz" "$ZIZMOR_URL"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$tools/actionlint.tar.gz" "$ZIZMOR_SHA256" "$tools/zizmor.tar.gz" | sha256sum -c -
+          tar -xzf "$tools/actionlint.tar.gz" -C "$tools" actionlint
+          tar -xzf "$tools/zizmor.tar.gz" -C "$tools" zizmor
+          # An empty config of ours, so a config file in the PR can't turn checks off
+          printf 'self-hosted-runner:\n  labels: []\n' >"$tools/actionlint.yaml"
+          "$tools/actionlint" -version
+          "$tools/zizmor" --version
+      - name: actionlint
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/tools/actionlint" -no-color -config-file "$RUNNER_TEMP/tools/actionlint.yaml" .github/workflows/*.yml
+      # Runs even when actionlint fails, so one run shows every finding
+      - name: zizmor
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/tools/zizmor" --offline --no-config --min-severity medium --format plain .github/workflows/
