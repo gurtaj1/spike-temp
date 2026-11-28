@@ -1,0 +1,107 @@
+# Stage D (D3): deploys a PR's preview after its preview-build run succeeds. workflow_run
+# runs main's copy of this file at main's head, so everything here comes from main: the
+# scripts, protected-paths.txt and the dependencies. From the PR it takes only the built
+# files (the artifact, checked by main's validate-dist.sh), and from the event only IDs
+# and fixed words, never branch names, titles or commit messages. Fork PRs never deploy,
+# and a PR that touches a protected path waits for preview-approve.yml.
+name: preview-deploy
+
+on:
+  # Runs main's code only; the PR's artifact is checked, never run
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [preview-build]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: read
+      statuses: write
+    outputs:
+      deploy: ${{ steps.resolve.outputs.deploy }}
+      pr: ${{ steps.resolve.outputs.pr }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      run_id: ${{ steps.resolve.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Find the PR and check its paths
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          WF_PATH: ${{ github.event.workflow_run.path }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bash app/scripts/deploy-preview.sh resolve
+
+  deploy:
+    needs: resolve
+    if: needs.resolve.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: preview
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    concurrency:
+      group: preview-pr-${{ needs.resolve.outputs.pr }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ needs.resolve.outputs.pr }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+      RUN_ID: ${{ needs.resolve.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Status pending
+        run: bash app/scripts/deploy-preview.sh status pending
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - name: Install main's dependencies
+        working-directory: app
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check the build run's artifact
+        run: bash app/scripts/deploy-preview.sh artifact
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: preview-dist
+          path: ${{ runner.temp }}/dist
+          run-id: ${{ needs.resolve.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Validate the downloaded build
+        run: bash app/scripts/deploy-preview.sh validate
+      - name: Check the PR hasn't moved on
+        run: bash app/scripts/deploy-preview.sh recheck
+      - name: Deploy
+        env:
+          ALCHEMY_TELEMETRY_DISABLED: "1"
+          DO_NOT_TRACK: "1"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
+          ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
+        run: bash app/scripts/deploy-preview.sh deploy "$GITHUB_WORKSPACE/app"
+      - name: Check the deployed preview
+        run: bash app/scripts/deploy-preview.sh live
+      - name: Status success
+        run: bash app/scripts/deploy-preview.sh status success
+      - name: Status failure
+        if: failure()
+        run: bash app/scripts/deploy-preview.sh status failure
