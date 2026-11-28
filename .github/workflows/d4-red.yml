@@ -1,0 +1,17 @@
+# Stage D (D4) refusal test: a deliberate actionlint error (needs names a job that doesn't
+# exist). Dispatch-only, so it never runs. Never merged.
+name: d4-red
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  red:
+    needs: no-such-job
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - run: echo "never runs"
