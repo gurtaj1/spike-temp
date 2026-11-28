@@ -54,12 +54,12 @@ jobs:
 
           # Inputs: present and the right shape (lengths only)
           echo "lengths: CLOUDFLARE_API_TOKEN ${#CF_TOKEN}, ALCHEMY_STATE_TOKEN ${#STATE_TOKEN}, ALCHEMY_PASSWORD ${#STATE_PASSWORD}, canary ${#CANARY}"
-          [[ "$OWN_ID" =~ ^[0-9a-f]{32}$ ]] && ok "own account ID variable is set" || { bad "own account ID variable missing or malformed"; exit 1; }
-          [ "$OWN_ID" != "$OTHER_ID" ] && ok "own and other account IDs differ" || bad "own and other account IDs are the same"
-          [ -n "$CF_TOKEN" ] && ok "Cloudflare token is set" || { bad "Cloudflare token is empty"; exit 1; }
-          [[ "$STATE_TOKEN" =~ ^[0-9a-f]{64}$ ]] && ok "state token is 64 hex characters" || bad "state token isn't 64 hex characters"
-          [[ "$STATE_PASSWORD" =~ ^[0-9a-f]{64}$ ]] && ok "password is 64 hex characters" || bad "password isn't 64 hex characters"
-          [[ "$CANARY" =~ ^[0-9a-f]{32}$ ]] && ok "canary is 32 hex characters" || bad "canary isn't 32 hex characters"
+          if [[ "$OWN_ID" =~ ^[0-9a-f]{32}$ ]]; then ok "own account ID variable is set"; else { bad "own account ID variable missing or malformed"; exit 1; }; fi
+          if [ "$OWN_ID" != "$OTHER_ID" ]; then ok "own and other account IDs differ"; else bad "own and other account IDs are the same"; fi
+          if [ -n "$CF_TOKEN" ]; then ok "Cloudflare token is set"; else { bad "Cloudflare token is empty"; exit 1; }; fi
+          if [[ "$STATE_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then ok "state token is 64 hex characters"; else bad "state token isn't 64 hex characters"; fi
+          if [[ "$STATE_PASSWORD" =~ ^[0-9a-f]{64}$ ]]; then ok "password is 64 hex characters"; else bad "password isn't 64 hex characters"; fi
+          if [[ "$CANARY" =~ ^[0-9a-f]{32}$ ]]; then ok "canary is 32 hex characters"; else bad "canary isn't 32 hex characters"; fi
 
           # Controls: the token works on its own account
           code=$(cf "/accounts/$OWN_ID/tokens/verify")
@@ -82,14 +82,14 @@ jobs:
           for p in workers/scripts d1/database; do
             code=$(cf "/accounts/$OWN_ID/$p")
             n=$(count)
-            [ "$code" = 200 ] && [ "$n" = 0 ] && ok "control: own $p, HTTP 200, count 0" || bad "control: own $p, HTTP $code, count $n, errors [$(errs)]"
+            if [ "$code" = 200 ] && [ "$n" = 0 ]; then ok "control: own $p, HTTP 200, count 0"; else bad "control: own $p, HTTP $code, count $n, errors [$(errs)]"; fi
           done
 
           # Account list: exactly its own account
           code=$(cf /accounts)
           n=$(count)
           m=$(jq -r --arg id "$OWN_ID" 'if [.result[]?.id] == [$id] then "yes" else "no" end' "$B" 2>/dev/null)
-          [ "$code" = 200 ] && [ "$n" = 1 ] && [ "$m" = yes ] && ok "GET /accounts: HTTP 200, 1 account, its own" || bad "GET /accounts: HTTP $code, count $n, only its own: $m, errors [$(errs)]"
+          if [ "$code" = 200 ] && [ "$n" = 1 ] && [ "$m" = yes ]; then ok "GET /accounts: HTTP 200, 1 account, its own"; else bad "GET /accounts: HTTP $code, count $n, only its own: $m, errors [$(errs)]"; fi
 
           # The other account: refused
           code=$(cf "/accounts/$OTHER_ID"); refused "other account" "$code"
@@ -104,7 +104,7 @@ jobs:
           code=$(cf /zones)
           n=$(count)
           case "$code" in
-            200) [ "$n" = 0 ] && ok "GET /zones: HTTP 200, 0 zones" || bad "GET /zones: HTTP 200, $n zones" ;;
+            200) if [ "$n" = 0 ]; then ok "GET /zones: HTTP 200, 0 zones"; else bad "GET /zones: HTTP 200, $n zones"; fi ;;
             *) refused "GET /zones" "$code" ;;
           esac
 
@@ -156,12 +156,12 @@ jobs:
 
           # Inputs: present and the right shape (lengths only)
           echo "lengths: CLOUDFLARE_API_TOKEN ${#CF_TOKEN}, ALCHEMY_STATE_TOKEN ${#STATE_TOKEN}, ALCHEMY_PASSWORD ${#STATE_PASSWORD}, canary ${#CANARY}"
-          [[ "$OWN_ID" =~ ^[0-9a-f]{32}$ ]] && ok "own account ID variable is set" || { bad "own account ID variable missing or malformed"; exit 1; }
-          [ "$OWN_ID" != "$OTHER_ID" ] && ok "own and other account IDs differ" || bad "own and other account IDs are the same"
-          [ -n "$CF_TOKEN" ] && ok "Cloudflare token is set" || { bad "Cloudflare token is empty"; exit 1; }
-          [[ "$STATE_TOKEN" =~ ^[0-9a-f]{64}$ ]] && ok "state token is 64 hex characters" || bad "state token isn't 64 hex characters"
-          [[ "$STATE_PASSWORD" =~ ^[0-9a-f]{64}$ ]] && ok "password is 64 hex characters" || bad "password isn't 64 hex characters"
-          [[ "$CANARY" =~ ^[0-9a-f]{32}$ ]] && ok "canary is 32 hex characters" || bad "canary isn't 32 hex characters"
+          if [[ "$OWN_ID" =~ ^[0-9a-f]{32}$ ]]; then ok "own account ID variable is set"; else { bad "own account ID variable missing or malformed"; exit 1; }; fi
+          if [ "$OWN_ID" != "$OTHER_ID" ]; then ok "own and other account IDs differ"; else bad "own and other account IDs are the same"; fi
+          if [ -n "$CF_TOKEN" ]; then ok "Cloudflare token is set"; else { bad "Cloudflare token is empty"; exit 1; }; fi
+          if [[ "$STATE_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then ok "state token is 64 hex characters"; else bad "state token isn't 64 hex characters"; fi
+          if [[ "$STATE_PASSWORD" =~ ^[0-9a-f]{64}$ ]]; then ok "password is 64 hex characters"; else bad "password isn't 64 hex characters"; fi
+          if [[ "$CANARY" =~ ^[0-9a-f]{32}$ ]]; then ok "canary is 32 hex characters"; else bad "canary isn't 32 hex characters"; fi
 
           # Controls: the token works on its own account
           code=$(cf "/accounts/$OWN_ID/tokens/verify")
@@ -184,14 +184,14 @@ jobs:
           for p in workers/scripts d1/database; do
             code=$(cf "/accounts/$OWN_ID/$p")
             n=$(count)
-            [ "$code" = 200 ] && [ "$n" = 0 ] && ok "control: own $p, HTTP 200, count 0" || bad "control: own $p, HTTP $code, count $n, errors [$(errs)]"
+            if [ "$code" = 200 ] && [ "$n" = 0 ]; then ok "control: own $p, HTTP 200, count 0"; else bad "control: own $p, HTTP $code, count $n, errors [$(errs)]"; fi
           done
 
           # Account list: exactly its own account
           code=$(cf /accounts)
           n=$(count)
           m=$(jq -r --arg id "$OWN_ID" 'if [.result[]?.id] == [$id] then "yes" else "no" end' "$B" 2>/dev/null)
-          [ "$code" = 200 ] && [ "$n" = 1 ] && [ "$m" = yes ] && ok "GET /accounts: HTTP 200, 1 account, its own" || bad "GET /accounts: HTTP $code, count $n, only its own: $m, errors [$(errs)]"
+          if [ "$code" = 200 ] && [ "$n" = 1 ] && [ "$m" = yes ]; then ok "GET /accounts: HTTP 200, 1 account, its own"; else bad "GET /accounts: HTTP $code, count $n, only its own: $m, errors [$(errs)]"; fi
 
           # The other account: refused
           code=$(cf "/accounts/$OTHER_ID"); refused "other account" "$code"
@@ -206,7 +206,7 @@ jobs:
           code=$(cf /zones)
           n=$(count)
           case "$code" in
-            200) [ "$n" = 0 ] && ok "GET /zones: HTTP 200, 0 zones" || bad "GET /zones: HTTP 200, $n zones" ;;
+            200) if [ "$n" = 0 ]; then ok "GET /zones: HTTP 200, 0 zones"; else bad "GET /zones: HTTP 200, $n zones"; fi ;;
             *) refused "GET /zones" "$code" ;;
           esac
 

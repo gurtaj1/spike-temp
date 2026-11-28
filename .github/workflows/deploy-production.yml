@@ -27,6 +27,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
+          no-cache: true
       - name: Install
         working-directory: app
         run: bun install --frozen-lockfile --ignore-scripts
@@ -80,6 +81,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
+          no-cache: true
       - name: Install
         working-directory: app
         run: bun install --frozen-lockfile --ignore-scripts
@@ -129,4 +131,4 @@ jobs:
             [ "$passes" -ge 3 ] && break
             sleep 5
           done
-          [ "$passes" -ge 3 ] && echo "production check: pass" || { echo "production check: FAIL"; exit 1; }
+          if [ "$passes" -ge 3 ]; then echo "production check: pass"; else echo "production check: FAIL"; exit 1; fi
