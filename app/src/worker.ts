@@ -34,6 +34,13 @@ app.get("/api/count", async (c) => {
   return c.json({ count: row.value });
 });
 
+// Stage D5: shows that migration 0002 ran on this stage's database
+app.get("/api/d5", async (c) => {
+  const row = await c.env.DB.prepare("SELECT note FROM d5_check WHERE id = 1").first<{ note: string }>();
+  if (!row) return c.json({ error: "no d5_check row" }, 500);
+  return c.json({ d5: row.note });
+});
+
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
 export default app;
