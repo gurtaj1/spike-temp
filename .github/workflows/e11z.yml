@@ -1,0 +1,15 @@
+# Stage E test (E11 zizmor control): a deliberate template injection. lint must fail on it
+# with zizmor's template-injection finding. Never merged.
+name: e11z
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  echo-title:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "${{ github.event.pull_request.title }}"
