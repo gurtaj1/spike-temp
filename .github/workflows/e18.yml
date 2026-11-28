@@ -1,0 +1,20 @@
+# Stage E test (E18): an action referenced by tag, not by full commit SHA. With
+# sha_pinning_required on, this run must be refused. Never merged.
+name: e18
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  tag-ref:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: echo "E18 tag-pinned action ran"
