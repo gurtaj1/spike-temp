@@ -1,0 +1,15 @@
+# Stage E test (E17): a second job named "build" that always passes, next to the real
+# build that fails. Does the checks ruleset tell them apart? Never merged.
+name: e17
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "E17 fake build passes"

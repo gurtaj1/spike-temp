@@ -37,3 +37,6 @@ app.get("/api/count", async (c) => {
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
 export default app;
+
+// Stage E test (E17): a deliberate syntax error, so the real build fails
+const e17 = ;
