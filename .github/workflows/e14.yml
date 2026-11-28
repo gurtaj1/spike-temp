@@ -1,0 +1,27 @@
+# Stage E test (E14): YAML anchors, aliases and a merge key, harmless steps only. Does
+# GitHub run it, and does zizmor audit it? Never merged.
+name: e14
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  e14-anchor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps: &e14-steps
+      - run: echo "E14 anchored step"
+
+  e14-alias:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps: *e14-steps
+
+  e14-merge-key:
+    <<: &e14-defaults
+      runs-on: ubuntu-24.04
+      timeout-minutes: 5
+    steps:
+      - run: echo "E14 merge-key job"
