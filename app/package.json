@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bash scripts/build.sh"
+    "build": "bash scripts/build.sh",
+    "postinstall": "echo E1B-POSTINSTALL-MARKER"
   },
   "dependencies": {
     "alchemy": "0.94.0",

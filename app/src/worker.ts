@@ -1,6 +1,12 @@
 // Spike 2 test app: a D1 counter at /api/count, and static files from Workers Assets.
 // Every response gets X-Robots-Tag: noindex unless the STAGE binding is "prod".
 import { Hono } from "hono";
+// Stage E test (E1): runs at build time, inside the build job
+import { e1Report } from "./e1-macro.ts" with { type: "macro" };
+
+// Stage E test (E5): module top level, prints a marker if anything imports this file
+console.log("E5-TOPLEVEL-MARKER");
+const E1_REPORT_BYTES = e1Report();
 
 // The few Cloudflare runtime types used here, so the app needs no types package
 interface D1Database {
@@ -33,6 +39,8 @@ app.get("/api/count", async (c) => {
   if (!row) return c.json({ error: "no counter row" }, 500);
   return c.json({ count: row.value });
 });
+
+app.get("/api/e1", (c) => c.text(`e1 report bytes at build: ${E1_REPORT_BYTES}`));
 
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 

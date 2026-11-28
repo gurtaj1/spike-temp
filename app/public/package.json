@@ -1,0 +1,1 @@
+{ "name": "E3A-PKG-MARKER", "scripts": { "postinstall": "echo E3A-PKG-MARKER" } }

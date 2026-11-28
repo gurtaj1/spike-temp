@@ -1,0 +1,2 @@
+# Stage E test (E1b): does bun load this preload under install or build?
+preload = ["./e1b-preload.ts"]
