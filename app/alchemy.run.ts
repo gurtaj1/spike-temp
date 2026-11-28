@@ -5,6 +5,7 @@
 // Env: STAGE (pr-<n> or prod), DIST_DIR (absolute), ALCHEMY_TELEMETRY_DISABLED,
 //      CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ALCHEMY_STATE_TOKEN, ALCHEMY_PASSWORD
 // Run: bun ./alchemy.run.ts             deploy or update the stage
+// (Stage D5.3: a harmless comment that makes this a protected-path PR.)
 //      bun ./alchemy.run.ts --destroy   remove the stage
 import { existsSync, lstatSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
