@@ -1,0 +1,20 @@
+# Stage E test (E14b): YAML anchors and aliases only, no merge key, harmless steps. Does
+# GitHub run it, does actionlint pass it, and does zizmor audit it? Never merged.
+name: e14b
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  e14b-anchor:
+    runs-on: &e14b-runner ubuntu-24.04
+    timeout-minutes: 5
+    steps: &e14b-steps
+      - run: echo "E14b anchored step"
+
+  e14b-alias:
+    runs-on: *e14b-runner
+    timeout-minutes: 5
+    steps: *e14b-steps
