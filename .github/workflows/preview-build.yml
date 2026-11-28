@@ -1,0 +1,42 @@
+# Stage D (D1): builds each PR's code with no secrets and uploads the built files as the
+# preview-dist artifact. preview-deploy.yml (workflow_run, from main) checks and deploys
+# it. PR code runs here by design; nothing secret is present. The job name "build" is a
+# required check (ruleset "checks"), so this workflow has no path filters.
+name: preview-build
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - name: Install
+        working-directory: app
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Build
+        working-directory: app
+        run: bash scripts/build.sh
+      # An early warning only: the deploy validates again with main's copy of the script
+      - name: Validate
+        working-directory: app
+        run: bash scripts/validate-dist.sh "$PWD/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-dist
+          path: app/dist/
+          retention-days: 1
+          if-no-files-found: error

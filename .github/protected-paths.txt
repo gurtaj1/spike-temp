@@ -1,0 +1,10 @@
+# Stage D (D3): paths a PR may not change and still get an automatic preview. The deploy
+# workflow reads this file from main, never from the PR; stage I's path-guard will too.
+# One entry per line: ending in / matches everything under that folder, anything else
+# matches that exact path. Blank lines and lines starting with # are ignored.
+.github/
+.devcontainer/
+CODEOWNERS
+app/alchemy.run.ts
+app/scripts/
+app/tsconfig.json
