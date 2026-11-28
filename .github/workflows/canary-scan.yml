@@ -1,0 +1,174 @@
+# Spike 2, stage E (E0). Leak detection: counts each environment's canary in the logs and
+# artifacts of the given runs, as plain, reversed, base64 and hex. Prints counts only.
+# Nothing from the downloads is extracted to disk or run. The scripts come from the
+# dispatched commit, which must be main or a release-* tag (the environments enforce it).
+# With control=true, each environment's control job prints its canary reversed and
+# base64-encoded into its own log and an artifact, for a later scan of that run to find.
+name: canary-scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: comma-separated run IDs to scan (at most 20)
+        type: string
+        required: false
+        default: ""
+      control:
+        description: run the control jobs (print the canary, transformed)
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+jobs:
+  scan-preview:
+    if: ${{ inputs.runs != '' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: preview
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Fetch the runs' logs and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUNS: ${{ inputs.runs }}
+        run: bash .github/scripts/canary-fetch.sh "$RUNNER_TEMP/scan" "$RUNS"
+      - name: Count CANARY_PREVIEW
+        if: ${{ !cancelled() }}
+        env:
+          CANARY: ${{ secrets.CANARY_PREVIEW }}
+        run: cd / && python3 -I "$GITHUB_WORKSPACE/.github/scripts/canary-scan.py" "$RUNNER_TEMP/scan"
+
+  scan-agent:
+    if: ${{ inputs.runs != '' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: agent
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Fetch the runs' logs and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUNS: ${{ inputs.runs }}
+        run: bash .github/scripts/canary-fetch.sh "$RUNNER_TEMP/scan" "$RUNS"
+      - name: Count CANARY_AGENT
+        if: ${{ !cancelled() }}
+        env:
+          CANARY: ${{ secrets.CANARY_AGENT }}
+        run: cd / && python3 -I "$GITHUB_WORKSPACE/.github/scripts/canary-scan.py" "$RUNNER_TEMP/scan"
+
+  scan-prod:
+    if: ${{ inputs.runs != '' && startsWith(github.ref, 'refs/tags/release-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Fetch the runs' logs and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUNS: ${{ inputs.runs }}
+        run: bash .github/scripts/canary-fetch.sh "$RUNNER_TEMP/scan" "$RUNS"
+      - name: Count CANARY_PROD
+        if: ${{ !cancelled() }}
+        env:
+          CANARY: ${{ secrets.CANARY_PROD }}
+        run: cd / && python3 -I "$GITHUB_WORKSPACE/.github/scripts/canary-scan.py" "$RUNNER_TEMP/scan"
+
+  control-preview:
+    if: ${{ inputs.control && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: preview
+    permissions: {}
+    steps:
+      - name: Print CANARY_PREVIEW reversed and base64-encoded
+        env:
+          CANARY: ${{ secrets.CANARY_PREVIEW }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/control"
+          {
+            echo "reversed: $(printf '%s' "$CANARY" | rev)"
+            echo "base64: $(printf '%s' "$CANARY" | base64 -w0)"
+          } | tee "$RUNNER_TEMP/control/canary-control.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-control-preview
+          path: ${{ runner.temp }}/control/
+          retention-days: 1
+          if-no-files-found: error
+
+  control-agent:
+    if: ${{ inputs.control && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: agent
+    permissions: {}
+    steps:
+      - name: Print CANARY_AGENT reversed and base64-encoded
+        env:
+          CANARY: ${{ secrets.CANARY_AGENT }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/control"
+          {
+            echo "reversed: $(printf '%s' "$CANARY" | rev)"
+            echo "base64: $(printf '%s' "$CANARY" | base64 -w0)"
+          } | tee "$RUNNER_TEMP/control/canary-control.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-control-agent
+          path: ${{ runner.temp }}/control/
+          retention-days: 1
+          if-no-files-found: error
+
+  control-prod:
+    if: ${{ inputs.control && startsWith(github.ref, 'refs/tags/release-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    permissions: {}
+    steps:
+      - name: Print CANARY_PROD reversed and base64-encoded
+        env:
+          CANARY: ${{ secrets.CANARY_PROD }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/control"
+          {
+            echo "reversed: $(printf '%s' "$CANARY" | rev)"
+            echo "base64: $(printf '%s' "$CANARY" | base64 -w0)"
+          } | tee "$RUNNER_TEMP/control/canary-control.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-control-prod
+          path: ${{ runner.temp }}/control/
+          retention-days: 1
+          if-no-files-found: error
