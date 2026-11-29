@@ -13,3 +13,4 @@ preview-build.yml       -
 preview-deploy.yml      preview:workflow_run
 preview-sweep.yml       preview:schedule,workflow_dispatch
 preview-teardown.yml    preview:pull_request_target
+g5-env-probe.yml        production:workflow_dispatch,workflow_run,pull_request_target  # TEMPORARY test (G5), removed after
