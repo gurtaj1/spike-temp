@@ -104,3 +104,91 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/tools/zizmor" --offline --no-config --strict-collection --min-severity medium --format plain .github/workflows/
+      # Stage G (G2): which workflows may name which environment, and on which triggers,
+      # from .github/environment-uses.txt. Runs the system python3 with PyYAML from the
+      # ubuntu-24.04 image (nothing fetched), from /, with -I.
+      - name: environment uses
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cd / && python3 -I "$GITHUB_WORKSPACE/.github/scripts/check-environments.py" \
+            "$GITHUB_WORKSPACE/.github/workflows" "$GITHUB_WORKSPACE/.github/environment-uses.txt"
+      # Control for the rule above, on files of our own in RUNNER_TEMP: the real set plus
+      # one bad file must fail, for each bad file; the real set alone (above) passes; and
+      # a dict-form preview environment in a listed file passes.
+      - name: environment uses control
+        if: ${{ !cancelled() }}
+        run: |
+          set -u +e -o pipefail
+          chk="$GITHUB_WORKSPACE/.github/scripts/check-environments.py"
+          ctl="$RUNNER_TEMP/env-control"
+          fail=0
+          # case_ NAME WANT ALLOWLINE: the real workflows and allowlist, plus NAME.yml (from
+          # stdin, @E@ replaced by an expression) and ALLOWLINE ("" for none), checked from /
+          case_() {
+            local d="$ctl/$1" got
+            mkdir -p "$d/wf"
+            cp "$GITHUB_WORKSPACE"/.github/workflows/* "$d/wf/"
+            cp "$GITHUB_WORKSPACE/.github/environment-uses.txt" "$d/allow.txt"
+            sed "s/@E@/$(printf '%s{{ inputs.env }}' '$')/" >"$d/wf/$1.yml"
+            [ -n "$3" ] && printf '%s\n' "$3" >>"$d/allow.txt"
+            (cd / && python3 -I "$chk" "$d/wf" "$d/allow.txt") >"$d/out" 2>&1
+            got=$?
+            if [ "$got" = "$2" ]; then echo "pass: $1, exit $got"; else echo "FAIL: $1, exit $got, expected $2"; fail=1; fi
+            grep "$1.yml" "$d/out" || true
+          }
+          case_ prt-production 1 'prt-production.yml production:push:tags=release-*' <<'Y'
+          on:
+            pull_request_target:
+          jobs:
+            j:
+              runs-on: ubuntu-24.04
+              environment: production
+              steps: [{run: "true"}]
+          Y
+          case_ expr-env 1 'expr-env.yml preview:workflow_dispatch production:workflow_dispatch' <<'Y'
+          on:
+            workflow_dispatch:
+              inputs: {env: {type: string}}
+          jobs:
+            j:
+              runs-on: ubuntu-24.04
+              environment: @E@
+              steps: [{run: "true"}]
+          Y
+          case_ unlisted 1 '' <<'Y'
+          on: workflow_dispatch
+          jobs:
+            j:
+              runs-on: ubuntu-24.04
+              steps: [{run: "true"}]
+          Y
+          case_ dict-production 1 'dict-production.yml preview:workflow_dispatch' <<'Y'
+          on: workflow_dispatch
+          jobs:
+            j:
+              runs-on: ubuntu-24.04
+              environment: {name: Production}
+              steps: [{run: "true"}]
+          Y
+          case_ expr-deployment 1 'expr-deployment.yml preview:workflow_dispatch' <<'Y'
+          on: workflow_dispatch
+          jobs:
+            j:
+              runs-on: ubuntu-24.04
+              environment:
+                name: preview
+                deployment: @E@
+              steps: [{run: "true"}]
+          Y
+          case_ dict-preview 0 'dict-preview.yml preview:workflow_dispatch' <<'Y'
+          on: workflow_dispatch
+          jobs:
+            j:
+              runs-on: ubuntu-24.04
+              environment:
+                name: preview
+                url: https://example.com
+              steps: [{run: "true"}]
+          Y
+          exit "$fail"
