@@ -5,6 +5,7 @@
 #   - anything that isn't a regular file or a folder: symlinks, devices, FIFOs, sockets
 #   - hard links (a regular file with more than one link)
 #   - names outside [A-Za-z0-9._-], ".", "..", and paths deeper than MAX_DEPTH
+#   - any name starting with "." except the one folder assets/.well-known (stage G, G1)
 #   - files in migrations/ not named *.sql
 #   - a file over MAX_FILE bytes, more than MAX_FILES files, or over MAX_TOTAL bytes in all
 # Prints counts and a verdict only, never file contents or names from the folder.
@@ -43,9 +44,16 @@ while IFS= read -r -d '' p; do
   rel=${p#"$D"/}
   IFS=/ read -r -a parts <<<"$rel"
   [ "${#parts[@]}" -le "$MAX_DEPTH" ] || refuse "a path is deeper than $MAX_DEPTH"
+  i=0
   for part in "${parts[@]}"; do
     [[ "$part" =~ ^[A-Za-z0-9._-]+$ ]] || refuse "a name has characters outside [A-Za-z0-9._-]"
     [ "$part" != . ] && [ "$part" != .. ] || refuse "a name is . or .."
+    # One hidden name is allowed: the folder assets/.well-known (RFC 8615)
+    if [ "${part:0:1}" = . ]; then
+      [ "$i" = 1 ] && [ "${parts[0]}" = assets ] && [ "$part" = .well-known ] &&
+        [ -d "$D/assets/.well-known" ] || refuse "a hidden name other than the folder assets/.well-known"
+    fi
+    i=$((i + 1))
   done
   # A name with a newline would split into two lines above; this catches it
   [ "$(printf '%s' "$rel" | wc -l | tr -d ' ')" = 0 ] || refuse "a name contains a newline"
