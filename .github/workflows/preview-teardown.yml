@@ -1,0 +1,61 @@
+# Stage F (F2): destroys a PR's preview stack when the PR closes, merged or not.
+# pull_request_target runs main's copy of this file at main's head (GITHUB_REF is the
+# default branch, so the preview environment's main rule applies). Everything here comes
+# from main: the checkout, the scripts and the dependencies. From the event it takes only
+# the PR number; the PR itself is looked up directly. It never checks out or runs PR code.
+# The job shares preview-deploy's concurrency group, so it waits for a running deploy.
+name: preview-teardown
+
+on:
+  # Runs main's code only and never checks out the PR; it needs main's environment
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [closed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  teardown:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: preview
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    concurrency:
+      group: preview-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the PR
+        id: check
+        run: bash app/scripts/teardown-preview.sh check "$PR"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: steps.check.outputs.go == 'true'
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - name: Install main's dependencies
+        if: steps.check.outputs.go == 'true'
+        working-directory: app
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Destroy the stack
+        if: steps.check.outputs.go == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
+          ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
+        run: bash app/scripts/teardown-preview.sh destroy "$PR"
+      - name: Status torn down
+        if: steps.check.outputs.go == 'true'
+        env:
+          SHA: ${{ steps.check.outputs.sha }}
+        run: bash app/scripts/teardown-preview.sh status "$PR" "$SHA"
