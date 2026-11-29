@@ -35,9 +35,43 @@ jobs:
       - name: Validate
         working-directory: app
         run: bash scripts/validate-dist.sh "$PWD/dist"
+      # Stage G (G1): controls for the hidden-name rule, on fixtures of our own in
+      # RUNNER_TEMP. The base must be accepted, then assets/.well-known accepted and every
+      # other hidden name refused. A control that gives the wrong verdict fails the job.
+      - name: Validate controls
+        working-directory: app
+        run: |
+          set -u +e -o pipefail
+          base="$RUNNER_TEMP/vd-src"
+          mkdir -p "$base/assets" "$base/migrations"
+          echo 'export default {}' >"$base/worker.js"
+          echo '<p>x</p>' >"$base/assets/index.html"
+          echo 'SELECT 1;' >"$base/migrations/0001_init.sql"
+          fail=0
+          # check NAME WANT SETUP: copies the base, runs SETUP in it, validates
+          check() {
+            local d="$RUNNER_TEMP/vd-$1"
+            cp -R "$base" "$d"
+            (cd "$d" && eval "$3")
+            bash scripts/validate-dist.sh "$d" >/dev/null
+            local got=$?
+            if [ "$got" = "$2" ]; then echo "control $1: exit $got as expected"
+            else echo "control $1: exit $got, expected $2"; fail=1; fi
+          }
+          check base 0 'true'
+          check wellknown 0 'mkdir assets/.well-known && echo c >assets/.well-known/security.txt'
+          check assets-env 1 'echo x >assets/.env'
+          check top-env 1 'echo x >.env'
+          check assets-git 1 'mkdir assets/.git && echo x >assets/.git/config'
+          check nested-hidden 1 'mkdir assets/x && echo x >assets/x/.hidden'
+          check wellknown-file 1 'echo x >assets/.well-known'
+          check wellknown-hidden 1 'mkdir assets/.well-known && echo x >assets/.well-known/.env'
+          check wellknown-deep 1 'mkdir -p assets/x/.well-known && echo x >assets/x/.well-known/a'
+          exit "$fail"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: preview-dist
           path: app/dist/
           retention-days: 1
           if-no-files-found: error
+          include-hidden-files: true
