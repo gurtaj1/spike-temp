@@ -1,7 +1,8 @@
 # Stage D (D1): builds each PR's code with no secrets and uploads the built files as the
 # preview-dist artifact. preview-deploy.yml (workflow_run, from main) checks and deploys
-# it. PR code runs here by design; nothing secret is present. The job name "build" is a
-# required check (ruleset "checks"), so this workflow has no path filters.
+# it. PR code runs here by design; nothing secret is present. The job name "preview-build"
+# is a required check (ruleset "checks"), so this workflow has no path filters. Stage F
+# (R4) renamed it from "build", so the name is unique to this workflow.
 name: preview-build
 
 on:
@@ -11,7 +12,7 @@ on:
 permissions: {}
 
 jobs:
-  build:
+  preview-build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

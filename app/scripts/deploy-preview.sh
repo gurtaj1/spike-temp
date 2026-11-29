@@ -84,22 +84,34 @@ post_status() {
 
 cmd_resolve() {
   out deploy false
-  [ "${CONCLUSION:-}" = success ] || stop "the build didn't succeed"
-  [ "${EVENT:-}" = pull_request ] || stop "the build wasn't for a pull_request event"
-  [ "${HEAD_REPO:-}" = "$REPO" ] || stop "the head repository isn't this repo (fork PRs never deploy)"
-  [ "${WF_PATH:-}" = "$BUILD_WORKFLOW" ] || stop "the run wasn't from $BUILD_WORKFLOW"
   need_sha
   need_run
+  local early=""
+  [ "${CONCLUSION:-}" = success ] || early="the build didn't succeed"
+  [ -n "$early" ] || [ "${EVENT:-}" = pull_request ] || early="the build wasn't for a pull_request event"
+  [ -n "$early" ] || [ "${HEAD_REPO:-}" = "$REPO" ] || early="the head repository isn't this repo (fork PRs never deploy)"
+  [ -n "$early" ] || [ "${WF_PATH:-}" = "$BUILD_WORKFLOW" ] || early="the run wasn't from $BUILD_WORKFLOW"
 
   # Direct lookup: the PRs for this commit, then each PR's own head. Retried briefly in
-  # case the commit isn't linked to its PR yet.
-  local nums="" try n matches=0
+  # case the commit isn't linked to its PR yet. Done before any stop, so every run's log
+  # says how many PRs it found (stage F, R5). A failed lookup is fatal only when the run
+  # would otherwise deploy; before an early stop it's reported and the run still stops.
+  local nums="" try n matches=0 found lookup=ok
   for try in 1 2 3; do
-    api_ok GET "/repos/$REPO/commits/$SHA/pulls?per_page=100"
+    api GET "/repos/$REPO/commits/$SHA/pulls?per_page=100"
+    if [ "$CODE" != 200 ]; then
+      lookup="HTTP $CODE"
+      break
+    fi
     nums=$(jq -r '.[].number' "$BODY")
     [ -n "$nums" ] && break
     [ "$try" = 3 ] || sleep 10
   done
+  if [ "$lookup" != ok ]; then
+    echo "PRs for the commit: lookup failed ($lookup), open here at this head: 0"
+    [ -z "$early" ] || stop "$early"
+    fail "GET /repos/$REPO/commits/$SHA/pulls: $lookup"
+  fi
   for n in $nums; do
     [[ "$n" =~ ^[0-9]{1,6}$ ]] || fail "bad PR number from the API"
     if pr_at_sha "$n"; then
@@ -107,8 +119,10 @@ cmd_resolve() {
       PR=$n
     fi
   done
-  echo "PRs for the commit: $(printf '%s\n' $nums | grep -c . || true), open here at this head: $matches"
-  [ "$matches" = 1 ] || stop "no single open PR at this head (if it moved on, its newer build deploys)"
+  found=$(printf '%s\n' $nums | grep -c . || true)
+  echo "PRs for the commit: $found, open here at this head: $matches"
+  [ -z "$early" ] || stop "$early"
+  [ "$matches" = 1 ] || stop "no single open PR at this head: $found for the commit, $matches open here at it (if it moved on, its newer build deploys)"
   need_pr
 
   # Protected paths, from main's checkout. An entry ending in / is a prefix.
