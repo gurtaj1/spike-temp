@@ -2,8 +2,9 @@
 # a D1 database spike2-db-pr-<n> or a state stage pr-<n> whose PR is closed, missing or
 # not from this repo. Open PRs are kept; PRs closed under 30 minutes ago are skipped, since
 # their teardown may still be running. Runs main's code only, from main (the preview
-# environment allows main only). Scheduled runs and dispatches without apply are dry runs:
-# they print the plan and change nothing.
+# environment allows main only). Scheduled runs apply the plan (stage F, F6.6, Gaz's
+# decision); a dispatch applies only with apply: true, otherwise it prints the plan and
+# changes nothing.
 name: preview-sweep
 
 on:
@@ -51,7 +52,7 @@ jobs:
   # teardown), one at a time
   apply:
     needs: plan
-    if: github.event_name == 'workflow_dispatch' && inputs.apply && needs.plan.outputs.count != '0'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.apply) || github.event_name == 'schedule') && needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: preview
