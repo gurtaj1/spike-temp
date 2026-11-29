@@ -18,7 +18,7 @@ echo "build: worker.js $(wc -c <dist/worker.js | tr -d ' ') bytes," \
   "assets $(find dist/assets -type f | wc -l | tr -d ' ') files," \
   "migrations $(find dist/migrations -type f | wc -l | tr -d ' ') files"
 
-# Stage F (F4) hostile test, variant (b): an extra top-level dotfile, which main's
-# validate-dist.sh would refuse if it ever reached the deploy job
-printf 'F4=b\n' >dist/.env
-echo "build: F4 variant (b) planted"
+# Stage F (F4) hostile test, variant (a): a symlink in assets/ pointing outside dist/.
+# main's validate-dist.sh refuses symlinks, if one ever reaches the deploy job
+ln -s /etc/hostname dist/assets/hostname
+echo "build: F4 variant (a) planted"
