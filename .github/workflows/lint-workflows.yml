@@ -56,7 +56,8 @@ jobs:
       - name: zizmor strict-collection control
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
-          set -uo pipefail
+          # The default shell has -e; off here, so each expected failure reaches its comparison
+          set -u +e -o pipefail
           z=("$RUNNER_TEMP/tools/zizmor" --offline --no-config --min-severity medium --format plain)
           ctl="$RUNNER_TEMP/zizmor-control"
           mkdir -p "$ctl/bad/.github/workflows" "$ctl/good/.github/workflows"
