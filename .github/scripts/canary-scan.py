@@ -6,7 +6,10 @@
 # Usage: python3 -I canary-scan.py <scan-folder>   with the canary in env CANARY
 # The folder holds one subfolder per run ID: logs.zip and art-<id>.zip files.
 # First a self-test: the counter must find every form in a synthetic text, and nothing in
-# one without the canary. Exit status: 0 scanned, 1 a self-test or read failure.
+# one without the canary. A run marked no-steps by canary-fetch.sh (no step started, no
+# artifacts) whose logs zip is missing or empty is reported as "skipped (no logs)", not as
+# a failure (stage F, R6). Exit status: 0 scanned, 1 a self-test or read failure, or no
+# run scanned at all.
 import base64
 import io
 import os
@@ -138,8 +141,13 @@ def main():
 
     root = sys.argv[1]
     fail = 0
+    scanned = skipped = 0
     for run in sorted(os.listdir(root)):
         folder = os.path.join(root, run)
+        if no_logs_skip(folder):
+            print(f"{run}: skipped (no logs)")
+            skipped += 1
+            continue
         total = Counter(pats)
         stats = {"files": 0, "oversize": 0}
         sources = {"logs": 0, "artifacts": 0}
@@ -165,8 +173,28 @@ def main():
         if sources["logs"] != 1 or stats["files"] == 0:
             print(f"{run}: nothing scanned")
             fail = 1
+        else:
+            scanned += 1
         print(f"{run}: {fmt(total.counts)}")
+    print(f"runs scanned {scanned}, skipped {skipped}")
+    if scanned == 0:
+        print("no run scanned: FAIL")
+        fail = 1
     return fail
+
+
+def no_logs_skip(folder):
+    """True for a run canary-fetch.sh marked no-steps, with no artifact and no log member."""
+    names = os.listdir(folder)
+    if "no-steps" not in names or any(n.startswith("art-") for n in names):
+        return False
+    if "logs.zip" not in names:
+        return True
+    try:
+        with zipfile.ZipFile(os.path.join(folder, "logs.zip")) as zf:
+            return len(zf.infolist()) == 0
+    except (zipfile.BadZipFile, OSError):
+        return False
 
 
 if __name__ == "__main__":

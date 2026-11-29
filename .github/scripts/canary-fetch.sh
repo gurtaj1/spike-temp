@@ -5,7 +5,10 @@
 #
 # Usage: canary-fetch.sh <dest> <runs>   runs: comma-separated run IDs, each ^[0-9]{6,15}$,
 #        at most 20, no repeats. Needs GH_TOKEN (actions: read) and REPO.
-# Exit status: 0 every run fetched, 1 otherwise.
+# A run in which no step started and that has no artifacts (a refused or invalid workflow)
+# gets a marker file <dest>/<run-id>/no-steps instead, and a missing or empty logs zip is
+# then not a failure: canary-scan.py reports it as skipped (stage F, R6).
+# Exit status: 0 every run fetched or marked, 1 otherwise.
 set -uo pipefail
 dest=$1
 runs=$2
@@ -23,10 +26,19 @@ fail=0
 for id in "${ids[@]}"; do
   d="$dest/$id"
   mkdir -p "$d"
-  if ! gh api "repos/$REPO/actions/runs/$id/logs" >"$d/logs.zip" 2>/dev/null; then
-    echo "$id: logs download failed"
-    rm -f "$d/logs.zip"
+  # Steps that started, across all of the run's jobs (any attempt)
+  if ! started=$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" \
+    --jq '[.jobs[].steps[]? | select(.started_at != null)] | length' 2>/dev/null); then
+    echo "$id: jobs lookup failed"
     fail=1
+    continue
+  fi
+  started=$(printf '%s\n' "$started" | awk '{s += $1} END {print s + 0}')
+  if ! gh api "repos/$REPO/actions/runs/$id/logs" >"$d/logs.zip" 2>/dev/null; then
+    rm -f "$d/logs.zip"
+    logs=missing
+  else
+    logs=downloaded
   fi
   # With --jq, gh prints error JSON to stdout: keep the output only on success
   if ! list=$(gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" \
@@ -52,6 +64,13 @@ for id in "${ids[@]}"; do
       fail=1
     fi
   done <<<"$list"
-  echo "$id: artifacts $total, expired $expired, downloaded $got"
+  echo "$id: steps started $started, logs $logs, artifacts $total, expired $expired, downloaded $got"
+  if [ "$started" = 0 ] && [ "$total" = 0 ]; then
+    : >"$d/no-steps"
+    echo "$id: no step started and no artifacts: marked no-steps"
+  elif [ "$logs" = missing ]; then
+    echo "$id: logs download failed"
+    fail=1
+  fi
 done
 exit "$fail"

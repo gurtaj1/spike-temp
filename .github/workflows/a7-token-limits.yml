@@ -79,10 +79,17 @@ jobs:
             echo "STOPPED: the token can't be used now, so the refusals below would test nothing."
             exit 1
           fi
+          # Stage F (item 168): the own account holds known names only, so these controls test
+          # something again: preview Workers are spike2-state plus spike2-app-pr-<n>, and its D1
+          # databases spike2-db-pr-<n>. Prints counts and yes/no, not names.
           for p in workers/scripts d1/database; do
-            code=$(cf "/accounts/$OWN_ID/$p")
+            code=$(cf "/accounts/$OWN_ID/$p?per_page=100")
             n=$(count)
-            if [ "$code" = 200 ] && [ "$n" = 0 ]; then ok "control: own $p, HTTP 200, count 0"; else bad "control: own $p, HTTP $code, count $n, errors [$(errs)]"; fi
+            case $p in
+              workers/scripts) known=$(jq -r '[.result[].id] | index("spike2-state") != null and all(. == "spike2-state" or test("^spike2-app-pr-[0-9]{1,6}$"))' "$B" 2>/dev/null || echo no) ;;
+              d1/database) known=$(jq -r '[.result[].name] | all(test("^spike2-db-pr-[0-9]{1,6}$"))' "$B" 2>/dev/null || echo no) ;;
+            esac
+            if [ "$code" = 200 ] && [ "$known" = true ]; then ok "control: own $p, HTTP 200, count $n, known names only"; else bad "control: own $p, HTTP $code, count $n, known names only: $known, errors [$(errs)]"; fi
           done
 
           # Account list: exactly its own account
@@ -181,10 +188,17 @@ jobs:
             echo "STOPPED: the token can't be used now, so the refusals below would test nothing."
             exit 1
           fi
+          # Stage F (item 168): the own account holds exactly the known names, so these controls
+          # test something again: Workers spike2-app-prod and spike2-state, D1 spike2-db-prod.
+          # Prints counts and yes/no, not names.
           for p in workers/scripts d1/database; do
-            code=$(cf "/accounts/$OWN_ID/$p")
+            code=$(cf "/accounts/$OWN_ID/$p?per_page=100")
             n=$(count)
-            if [ "$code" = 200 ] && [ "$n" = 0 ]; then ok "control: own $p, HTTP 200, count 0"; else bad "control: own $p, HTTP $code, count $n, errors [$(errs)]"; fi
+            case $p in
+              workers/scripts) known=$(jq -r '[.result[].id] | sort == ["spike2-app-prod", "spike2-state"]' "$B" 2>/dev/null || echo no) ;;
+              d1/database) known=$(jq -r '[.result[].name] == ["spike2-db-prod"]' "$B" 2>/dev/null || echo no) ;;
+            esac
+            if [ "$code" = 200 ] && [ "$known" = true ]; then ok "control: own $p, HTTP 200, count $n, exactly the known names"; else bad "control: own $p, HTTP $code, count $n, exactly the known names: $known, errors [$(errs)]"; fi
           done
 
           # Account list: exactly its own account

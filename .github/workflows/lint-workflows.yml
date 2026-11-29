@@ -1,7 +1,10 @@
 # Stage D (D2): lints the PR's workflow files with actionlint and zizmor. It reads PR files
 # but runs no PR code, and has no secrets. Both tools are release binaries pinned by
 # SHA-256 and checked before they're unpacked. Neither reads config from the PR. The job
-# name "lint" is a required check (ruleset "checks"), so this workflow has no path filters.
+# name "lint-workflows" is a required check (ruleset "checks"), so this workflow has no
+# path filters. Stage F (R4) renamed it from "lint", so the name is unique to this workflow.
+# Stage F (R3): zizmor runs with --strict-collection, so a workflow file it can't parse or
+# validate fails the job instead of being skipped; a control step proves that each run.
 name: lint-workflows
 
 on:
@@ -11,7 +14,7 @@ on:
 permissions: {}
 
 jobs:
-  lint:
+  lint-workflows:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -46,9 +49,58 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/tools/actionlint" -no-color -config-file "$RUNNER_TEMP/tools/actionlint.yaml" .github/workflows/*.yml
+      # Control for --strict-collection, on files of our own in RUNNER_TEMP (never the PR's).
+      # A workflow using a YAML merge key (stage E, E14) is one GitHub rejects and zizmor
+      # can't validate: without the flag zizmor skips it and exits 0, with it zizmor must
+      # exit 1. A clean file must pass with the flag, so the flag alone isn't failing.
+      - name: zizmor strict-collection control
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          # The default shell has -e; off here, so each expected failure reaches its comparison
+          set -u +e -o pipefail
+          z=("$RUNNER_TEMP/tools/zizmor" --offline --no-config --min-severity medium --format plain)
+          ctl="$RUNNER_TEMP/zizmor-control"
+          mkdir -p "$ctl/bad/.github/workflows" "$ctl/good/.github/workflows"
+          cat >"$ctl/good/.github/workflows/good.yml" <<'EOF'
+          name: control-good
+          on: workflow_dispatch
+          permissions: {}
+          jobs:
+            one:
+              runs-on: ubuntu-24.04
+              timeout-minutes: 5
+              steps:
+                - run: echo good
+          EOF
+          cat >"$ctl/bad/.github/workflows/merge-key.yml" <<'EOF'
+          name: control-merge-key
+          on: workflow_dispatch
+          permissions: {}
+          jobs:
+            one:
+              <<: &job
+                runs-on: ubuntu-24.04
+                timeout-minutes: 5
+              steps:
+                - run: echo bad
+          EOF
+          # The bad set also holds the clean file, as in E14 (9 of 10 files audited)
+          cp "$ctl/good/.github/workflows/good.yml" "$ctl/bad/.github/workflows/good.yml"
+          fail=0
+          check() {
+            local want=$1 label=$2 got
+            shift 2
+            "${z[@]}" "$@" >/dev/null 2>&1
+            got=$?
+            if [ "$got" = "$want" ]; then echo "pass: $label, exit $got"; else echo "FAIL: $label, exit $got, expected $want"; fail=1; fi
+          }
+          check 0 "merge-key and clean files without --strict-collection (skipped, as in E14)" "$ctl/bad/.github/workflows/"
+          check 1 "merge-key and clean files with --strict-collection" --strict-collection "$ctl/bad/.github/workflows/"
+          check 0 "clean file alone with --strict-collection" --strict-collection "$ctl/good/.github/workflows/"
+          exit "$fail"
       # Runs even when actionlint fails, so one run shows every finding
       - name: zizmor
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/tools/zizmor" --offline --no-config --min-severity medium --format plain .github/workflows/
+          "$RUNNER_TEMP/tools/zizmor" --offline --no-config --strict-collection --min-severity medium --format plain .github/workflows/
