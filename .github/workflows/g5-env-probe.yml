@@ -1,0 +1,46 @@
+# Stage G (G5), TEMPORARY: proves the production environment refuses every trigger but a
+# release-* tag, for workflow_dispatch on main, workflow_run and pull_request_target. Each
+# job names production; its only step prints CANARY_PROD's length and a 12-character
+# SHA-256 prefix. Expected: every job refused before any step runs. probe-nodeploy
+# checks that deployment: false doesn't skip the tag rule. Removed after G5.
+name: g5-env-probe
+
+on:
+  workflow_dispatch:
+  # Runs main's file only; checks out nothing
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [preview-build]
+    types: [completed]
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    permissions: {}
+    steps:
+      - name: Canary length and hash prefix
+        env:
+          CANARY: ${{ secrets.CANARY_PROD }}
+        run: |
+          set -euo pipefail
+          echo "CANARY_PROD length ${#CANARY}, sha256 $(printf '%s' "$CANARY" | sha256sum | cut -c1-12)"
+
+  probe-nodeploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: production
+      deployment: false
+    permissions: {}
+    steps:
+      - name: Canary length and hash prefix
+        env:
+          CANARY: ${{ secrets.CANARY_PROD }}
+        run: |
+          set -euo pipefail
+          echo "CANARY_PROD length ${#CANARY}, sha256 $(printf '%s' "$CANARY" | sha256sum | cut -c1-12)"
