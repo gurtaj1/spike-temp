@@ -3,7 +3,7 @@
 # and refuses:
 #   - a workflow file that has no line in the allowlist (and a line for a missing file)
 #   - an environment: that isn't a plain name or {name: <plain name>}, or whose name holds
-#     an expression (${{ ... }})
+#     an expression (${{ ... }}); in the mapping form, a deployment: other than true/false
 #   - an environment the allowlist doesn't give that workflow
 #   - a workflow trigger the allowlist doesn't give that environment. Every job can run on
 #     every trigger of its file, so each trigger counts for each environment in the file.
@@ -88,6 +88,8 @@ def env_name(job_name, env):
     if isinstance(env, dict):
         if set(env) - {"name", "url", "deployment"} or "name" not in env:
             raise ValueError(f"job {job_name}: environment mapping without a plain name")
+        if "deployment" in env and not isinstance(env["deployment"], bool):
+            raise ValueError(f"job {job_name}: environment deployment is not true or false")
         env = env["name"]
     if not isinstance(env, str):
         raise ValueError(f"job {job_name}: environment is not a name")

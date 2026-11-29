@@ -171,6 +171,16 @@ jobs:
               environment: {name: Production}
               steps: [{run: "true"}]
           Y
+          case_ expr-deployment 1 'expr-deployment.yml preview:workflow_dispatch' <<'Y'
+          on: workflow_dispatch
+          jobs:
+            j:
+              runs-on: ubuntu-24.04
+              environment:
+                name: preview
+                deployment: @E@
+              steps: [{run: "true"}]
+          Y
           case_ dict-preview 0 'dict-preview.yml preview:workflow_dispatch' <<'Y'
           on: workflow_dispatch
           jobs:
