@@ -1,0 +1,118 @@
+# Stage F (F3): finds and destroys orphaned PR preview stacks: a Worker spike2-app-pr-<n>,
+# a D1 database spike2-db-pr-<n> or a state stage pr-<n> whose PR is closed, missing or
+# not from this repo. Open PRs are kept; PRs closed under 30 minutes ago are skipped, since
+# their teardown may still be running. Runs main's code only, from main (the preview
+# environment allows main only). Scheduled runs and dispatches without apply are dry runs:
+# they print the plan and change nothing.
+name: preview-sweep
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: destroy the orphans (false prints the plan only)
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: preview
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      destroy: ${{ steps.plan.outputs.destroy }}
+      count: ${{ steps.plan.outputs.count }}
+      keep: ${{ steps.plan.outputs.keep }}
+      skip: ${{ steps.plan.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
+        run: bash app/scripts/teardown-preview.sh plan
+
+  # One job per orphan, each in that PR's concurrency group (shared with deploy and
+  # teardown), one at a time
+  apply:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && inputs.apply && needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: preview
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        pr: ${{ fromJSON(needs.plan.outputs.destroy) }}
+      max-parallel: 1
+      fail-fast: false
+    concurrency:
+      group: preview-pr-${{ matrix.pr }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - name: Install main's dependencies
+        working-directory: app
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Destroy the stack
+        env:
+          PR: ${{ matrix.pr }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ALCHEMY_STATE_TOKEN: ${{ secrets.ALCHEMY_STATE_TOKEN }}
+          ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
+        run: bash app/scripts/teardown-preview.sh destroy "$PR" direct
+
+  summary:
+    needs: [plan, apply]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          COUNT: ${{ needs.plan.outputs.count }}
+          KEEP: ${{ needs.plan.outputs.keep }}
+          SKIP: ${{ needs.plan.outputs.skip }}
+          APPLY: ${{ needs.apply.result }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]{1,20}$ && "$COUNT" =~ ^[0-9]{1,3}$ && "$KEEP" =~ ^[0-9]{1,3}$ && "$SKIP" =~ ^[0-9]{1,3}$ ]] || { echo "bad input"; exit 1; }
+          # Each apply job's result, from the run's own jobs
+          if ! jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | startswith("apply")) | .conclusion' 2>/dev/null); then
+            echo "jobs lookup failed"
+            exit 1
+          fi
+          ok=$(printf '%s\n' "$jobs" | grep -cx success || true)
+          bad=$(printf '%s\n' "$jobs" | grep -cxE 'failure|cancelled|timed_out' || true)
+          echo "summary: kept $KEEP, destroyed $ok of $COUNT planned, skipped $SKIP, failed $bad (apply: $APPLY)"
+          [ "$bad" = 0 ]
