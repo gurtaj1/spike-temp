@@ -12,6 +12,7 @@ deploy-production.yml   production:push:tags=release-*
 i2-agent-app-check.yml  agent:workflow_dispatch deployment=false
 lint-workflows.yml      -
 merge-audit.yml         -
+path-guard.yml          -
 preview-approve.yml     preview:workflow_dispatch
 preview-build.yml       -
 preview-deploy.yml      preview:workflow_run

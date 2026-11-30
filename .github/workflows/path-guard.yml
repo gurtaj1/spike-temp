@@ -1,0 +1,75 @@
+# Spike 2, stage I, I3 (M3). A required check: agent PRs (bot author, or head branch agent/)
+# must not touch protected paths, .github/, .claude/, .mcp.json, symlinks, submodules or
+# .gitattributes filters. Rules in .github/scripts/path-guard.py, which this job takes, with
+# protected-paths.txt, from a checkout of main, never from the PR. The PR's commits are
+# fetched anonymously (the repo is public) into a bare repo and read as objects only: nothing
+# from the PR is checked out or run. This workflow file itself comes from the PR's head, which
+# is safe only because the agent App has no Workflows permission.
+# No path filters, since it's required; no secrets. Prints counts, paths (printable ASCII)
+# and fixed words.
+name: path-guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+jobs:
+  path-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out main (the script and protected-paths.txt, never the PR)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: trusted
+          persist-credentials: false
+
+      - name: Controls
+        shell: bash
+        run: |
+          set -u
+          t=$GITHUB_WORKSPACE/trusted/.github
+          bash "$t/scripts/path-guard-controls.sh" "$t/scripts/path-guard.py" "$t/protected-paths.txt" "$RUNNER_TEMP"
+
+      - name: Fetch the PR's commits (objects only)
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "path-guard: FAIL: bad PR number"; exit 1; }
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "path-guard: FAIL: bad head SHA"; exit 1; }
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+          bare=$RUNNER_TEMP/pr.git
+          git init -q --bare "$bare"
+          git --git-dir "$bare" -c core.hooksPath=/dev/null -c credential.helper= -c protocol.allow=never \
+            -c protocol.https.allow=always fetch -q --no-tags https://github.com/gurtaj1/spike-temp.git \
+            "+refs/heads/main:refs/heads/main" "+refs/pull/$PR_NUMBER/head:refs/pr/head"
+          got=$(git --git-dir "$bare" rev-parse refs/pr/head)
+          if [ "$got" != "$HEAD_SHA" ]; then
+            echo "path-guard: FAIL: the PR's head moved since this event; the newer run decides"
+            exit 1
+          fi
+          echo "fetched: main $(git --git-dir "$bare" rev-parse refs/heads/main), PR #$PR_NUMBER head $HEAD_SHA"
+
+      - name: Check the PR
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -u
+          bare=$RUNNER_TEMP/pr.git
+          t=$GITHUB_WORKSPACE/trusted/.github
+          base=$(git --git-dir "$bare" rev-parse refs/heads/main) || exit 1
+          cd / && python3 -I "$t/scripts/path-guard.py" "$bare" "$base" "$HEAD_SHA" "$t/protected-paths.txt" \
+            --author "$AUTHOR" --author-type "$AUTHOR_TYPE" --head-ref "$HEAD_REF"
