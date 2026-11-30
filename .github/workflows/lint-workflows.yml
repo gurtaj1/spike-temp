@@ -110,7 +110,7 @@ jobs:
       - name: PyYAML version
         if: ${{ !cancelled() }}
         env:
-          PYYAML_PIN: "6.0.1"
+          PYYAML_PIN: "6.0.3"
         run: |
           set -u +e -o pipefail
           check_pin() {
@@ -119,8 +119,7 @@ jobs:
             echo "PyYAML $got, pinned $1"
             [ "$got" = "$1" ]
           }
-          check_pin 0.0.0-control
-          if [ $? = 0 ]; then echo "FAIL: control, a wrong pin passed"; exit 1; fi
+          if check_pin 0.0.0-control; then echo "FAIL: control, a wrong pin passed"; exit 1; fi
           echo "pass: control, a wrong pin fails"
           check_pin "$PYYAML_PIN" || { echo "FAIL: PyYAML isn't the pinned version"; exit 1; }
           echo "PyYAML version: ok"
@@ -252,8 +251,8 @@ jobs:
           PY
           [ -s "$ctl/swapped.yml" ] || { echo "FAIL: control fixture not written"; exit 1; }
           fail=0
-          (cd / && python3 -I "$chk" "$ctl/swapped.yml")
-          if [ $? = 1 ]; then echo "pass: control, swapped steps fail"; else echo "FAIL: control, swapped steps passed"; fail=1; fi
-          (cd / && python3 -I "$chk" "$real")
-          if [ $? = 0 ]; then echo "pass: deploy-production.yml"; else echo "FAIL: deploy-production.yml"; fail=1; fi
+          rc=0
+          (cd / && python3 -I "$chk" "$ctl/swapped.yml") || rc=$?
+          if [ "$rc" = 1 ]; then echo "pass: control, swapped steps fail"; else echo "FAIL: control, swapped steps passed"; fail=1; fi
+          if (cd / && python3 -I "$chk" "$real"); then echo "pass: deploy-production.yml"; else echo "FAIL: deploy-production.yml"; fail=1; fi
           exit "$fail"

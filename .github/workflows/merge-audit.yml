@@ -55,7 +55,7 @@ jobs:
             [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "bad commit SHA"
             # GitHub can take a moment to link a merge commit to its PR
             found=""
-            for i in 1 2 3 4 5 6; do
+            for _ in 1 2 3 4 5 6; do
               if out=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq "[.[] | select(.merged_at != null and .base.ref == \"main\" and .merge_commit_sha == \"$SHA\") | .number | tostring] | join(\" \")" 2>/dev/null); then
                 found=$out
                 [ -n "$found" ] && break
@@ -66,7 +66,7 @@ jobs:
               echo "no PR for $SHA: pass"
               exit 0
             fi
-            n=$(printf '%s\n' $found | grep -c .)
+            n=$(wc -w <<<"$found" | tr -d ' ')
             [ "$n" = 1 ] || die "$n PRs have $SHA as their merge commit"
             [[ "$found" =~ ^[0-9]{1,6}$ ]] || die "bad PR number"
             pr=$found
