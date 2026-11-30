@@ -1,0 +1,103 @@
+# Stage I (D18): after every push to main, find the merged PR by direct lookup and, if a bot
+# opened it, require an approval on its final head by someone in AGENT_ALLOWLIST. A bot PR
+# merged without one (through a bypass, or an approval on an earlier head) fails this run,
+# which emails the owner. PRs by humans pass with a note. No secrets; prints PR numbers,
+# logins that pass a format check, counts and fixed words only.
+# workflow_dispatch with input "pr" replays the check on an already merged PR (controls).
+name: merge-audit
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Merged PR number to check (replay)"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  merge-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Audit the merged PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          PR_INPUT: ${{ inputs.pr }}
+          ALLOWLIST: ${{ vars.AGENT_ALLOWLIST }}
+        run: |
+          set -euo pipefail
+          die() { echo "merge-audit: FAIL: $1"; exit 1; }
+          login_re='^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?$'
+          [[ "$REPO" == "gurtaj1/spike-temp" ]] || die "unexpected repository"
+
+          allowed=()
+          for a in ${ALLOWLIST//,/ }; do
+            [[ "$a" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || die "bad AGENT_ALLOWLIST entry"
+            allowed+=("${a,,}")
+          done
+          [ "${#allowed[@]}" -ge 1 ] || die "AGENT_ALLOWLIST is empty"
+
+          if [ "$EVENT" = workflow_dispatch ]; then
+            [[ "$PR_INPUT" =~ ^[1-9][0-9]{0,5}$ ]] || die "input pr must be an integer"
+            pr=$PR_INPUT
+            echo "replay of PR #$pr"
+          elif [ "$EVENT" = push ]; then
+            [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "bad commit SHA"
+            # GitHub can take a moment to link a merge commit to its PR
+            found=""
+            for _ in 1 2 3 4 5 6; do
+              if out=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq "[.[] | select(.merged_at != null and .base.ref == \"main\" and .merge_commit_sha == \"$SHA\") | .number | tostring] | join(\" \")" 2>/dev/null); then
+                found=$out
+                [ -n "$found" ] && break
+              fi
+              sleep 10
+            done
+            if [ -z "$found" ]; then
+              echo "no PR for $SHA: pass"
+              exit 0
+            fi
+            n=$(wc -w <<<"$found" | tr -d ' ')
+            [ "$n" = 1 ] || die "$n PRs have $SHA as their merge commit"
+            [[ "$found" =~ ^[0-9]{1,6}$ ]] || die "bad PR number"
+            pr=$found
+          else
+            die "unexpected event"
+          fi
+
+          out=$(gh api "repos/$REPO/pulls/$pr" --jq '"\(.merged_at != null) \(.base.ref) \(.user.type) \(.user.login) \(.head.sha)"' 2>/dev/null) || die "PR #$pr lookup failed"
+          read -r merged base utype author head <<<"$out"
+          [ "$merged" = true ] || die "PR #$pr isn't merged"
+          [ "$base" = main ] || die "PR #$pr wasn't merged into main"
+          [[ "$author" =~ $login_re ]] || die "PR #$pr: author login has an unexpected form"
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]] || die "PR #$pr: bad head SHA"
+
+          if [ "$utype" != Bot ] && [[ "$author" != *"[bot]" ]]; then
+            echo "PR #$pr by $author: human, pass"
+            exit 0
+          fi
+
+          reviews=$(gh api --paginate "repos/$REPO/pulls/$pr/reviews?per_page=100" --jq '.[] | "\(.state) \(.commit_id) \(.user.login // "-")"' 2>/dev/null) || die "PR #$pr: reviews lookup failed"
+          total=0 approved=0 good=0
+          while read -r state commit who; do
+            [ -n "$state" ] || continue
+            total=$((total + 1))
+            [ "$state" = APPROVED ] || continue
+            approved=$((approved + 1))
+            [ "$commit" = "$head" ] || continue
+            for a in "${allowed[@]}"; do
+              if [ "${who,,}" = "$a" ]; then good=$((good + 1)); break; fi
+            done
+          done <<<"$reviews"
+          echo "PR #$pr by $author (bot), head $head: reviews $total, approved $approved, approved on the final head by an allowlisted login $good"
+          [ "$good" -ge 1 ] || die "bot PR #$pr merged without an approval on its final head"
+          echo "merge-audit: pass"

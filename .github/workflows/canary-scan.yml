@@ -27,7 +27,9 @@ jobs:
     if: ${{ inputs.runs != '' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: preview
+    environment:
+      name: preview
+      deployment: false
     permissions:
       actions: read
       contents: read
@@ -53,7 +55,9 @@ jobs:
     if: ${{ inputs.runs != '' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: agent
+    environment:
+      name: agent
+      deployment: false
     permissions:
       actions: read
       contents: read
@@ -79,7 +83,9 @@ jobs:
     if: ${{ inputs.runs != '' && startsWith(github.ref, 'refs/tags/release-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: production
+    environment:
+      name: production
+      deployment: false
     permissions:
       actions: read
       contents: read
@@ -105,7 +111,9 @@ jobs:
     if: ${{ inputs.control && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: preview
+    environment:
+      name: preview
+      deployment: false
     permissions: {}
     steps:
       - name: Print CANARY_PREVIEW reversed and base64-encoded
@@ -129,7 +137,9 @@ jobs:
     if: ${{ inputs.control && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: agent
+    environment:
+      name: agent
+      deployment: false
     permissions: {}
     steps:
       - name: Print CANARY_AGENT reversed and base64-encoded
@@ -153,7 +163,9 @@ jobs:
     if: ${{ inputs.control && startsWith(github.ref, 'refs/tags/release-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: production
+    environment:
+      name: production
+      deployment: false
     permissions: {}
     steps:
       - name: Print CANARY_PROD reversed and base64-encoded

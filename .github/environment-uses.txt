@@ -1,13 +1,16 @@
 # Stage G (G2): the environments each workflow may name, and the triggers allowed with
 # each. Checked by .github/scripts/check-environments.py in lint-workflows. Every file in
 # .github/workflows/ needs a line here; "-" means no environment.
-# Format: <file> <environment>:<trigger>[,<trigger>...] ...
+# Format: <file> <environment>:<trigger>[,<trigger>...] ... [deployment=false]
+# Stage I (R16): "deployment=false" means every job in that file that names an environment
+# must use the mapping form with deployment: false, so it leaves no deployment record.
 # "push:tags=release-*" is a push filtered on exactly the tag release-* and nothing else.
-a7-token-limits.yml     preview:workflow_dispatch production:workflow_dispatch
-c-readback.yml          preview:workflow_dispatch production:workflow_dispatch
-canary-scan.yml         preview:workflow_dispatch agent:workflow_dispatch production:workflow_dispatch
+a7-token-limits.yml     preview:workflow_dispatch production:workflow_dispatch deployment=false
+c-readback.yml          preview:workflow_dispatch production:workflow_dispatch deployment=false
+canary-scan.yml         preview:workflow_dispatch agent:workflow_dispatch production:workflow_dispatch deployment=false
 deploy-production.yml   production:push:tags=release-*
 lint-workflows.yml      -
+merge-audit.yml         -
 preview-approve.yml     preview:workflow_dispatch
 preview-build.yml       -
 preview-deploy.yml      preview:workflow_run
