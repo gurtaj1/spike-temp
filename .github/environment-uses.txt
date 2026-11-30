@@ -5,6 +5,7 @@
 # Stage I (R16): "deployment=false" means every job in that file that names an environment
 # must use the mapping form with deployment: false, so it leaves no deployment record.
 # "push:tags=release-*" is a push filtered on exactly the tag release-* and nothing else.
+agent-run.yml           agent:issues deployment=false
 a7-token-limits.yml     preview:workflow_dispatch production:workflow_dispatch deployment=false
 c-readback.yml          preview:workflow_dispatch production:workflow_dispatch deployment=false
 canary-scan.yml         preview:workflow_dispatch agent:workflow_dispatch production:workflow_dispatch deployment=false
