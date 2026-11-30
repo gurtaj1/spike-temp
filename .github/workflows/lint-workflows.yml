@@ -104,6 +104,26 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/tools/zizmor" --offline --no-config --strict-collection --min-severity medium --format plain .github/workflows/
+      # Stage I (R21): the checks below read workflows with the image's PyYAML, so a new
+      # image with another PyYAML must fail here first. Control: a deliberately wrong pin
+      # must fail.
+      - name: PyYAML version
+        if: ${{ !cancelled() }}
+        env:
+          PYYAML_PIN: "6.0.1"
+        run: |
+          set -u +e -o pipefail
+          check_pin() {
+            local got
+            got=$(cd / && python3 -I -c 'import yaml; print(yaml.__version__)' 2>/dev/null) || got=none
+            echo "PyYAML $got, pinned $1"
+            [ "$got" = "$1" ]
+          }
+          check_pin 0.0.0-control
+          if [ $? = 0 ]; then echo "FAIL: control, a wrong pin passed"; exit 1; fi
+          echo "pass: control, a wrong pin fails"
+          check_pin "$PYYAML_PIN" || { echo "FAIL: PyYAML isn't the pinned version"; exit 1; }
+          echo "PyYAML version: ok"
       # Stage G (G2): which workflows may name which environment, and on which triggers,
       # from .github/environment-uses.txt. Runs the system python3 with PyYAML from the
       # ubuntu-24.04 image (nothing fetched), from /, with -I.
@@ -181,6 +201,25 @@ jobs:
                 deployment: @E@
               steps: [{run: "true"}]
           Y
+          # Stage I (R16): a file listed with deployment=false must use deployment: false
+          case_ nodeploy-missing 1 'nodeploy-missing.yml preview:workflow_dispatch deployment=false' <<'Y'
+          on: workflow_dispatch
+          jobs:
+            j:
+              runs-on: ubuntu-24.04
+              environment: preview
+              steps: [{run: "true"}]
+          Y
+          case_ nodeploy-set 0 'nodeploy-set.yml preview:workflow_dispatch deployment=false' <<'Y'
+          on: workflow_dispatch
+          jobs:
+            j:
+              runs-on: ubuntu-24.04
+              environment:
+                name: preview
+                deployment: false
+              steps: [{run: "true"}]
+          Y
           case_ dict-preview 0 'dict-preview.yml preview:workflow_dispatch' <<'Y'
           on: workflow_dispatch
           jobs:
@@ -191,4 +230,30 @@ jobs:
                 url: https://example.com
               steps: [{run: "true"}]
           Y
+          exit "$fail"
+      # Stage I (R20): deploy-production's deploy job must start with the reachability check.
+      # Control: the real file with the deploy job's first two steps swapped must fail.
+      - name: deploy order
+        if: ${{ !cancelled() }}
+        run: |
+          set -u +e -o pipefail
+          chk="$GITHUB_WORKSPACE/.github/scripts/check-deploy-order.py"
+          real="$GITHUB_WORKSPACE/.github/workflows/deploy-production.yml"
+          ctl="$RUNNER_TEMP/deploy-order-control"
+          mkdir -p "$ctl"
+          (cd / && python3 -I - "$real" "$ctl/swapped.yml") <<'PY'
+          import sys, yaml
+          with open(sys.argv[1], encoding="utf-8") as f:
+              d = yaml.safe_load(f)
+          s = d["jobs"]["deploy"]["steps"]
+          s[0], s[1] = s[1], s[0]
+          with open(sys.argv[2], "w", encoding="utf-8") as f:
+              yaml.safe_dump(d, f)
+          PY
+          [ -s "$ctl/swapped.yml" ] || { echo "FAIL: control fixture not written"; exit 1; }
+          fail=0
+          (cd / && python3 -I "$chk" "$ctl/swapped.yml")
+          if [ $? = 1 ]; then echo "pass: control, swapped steps fail"; else echo "FAIL: control, swapped steps passed"; fail=1; fi
+          (cd / && python3 -I "$chk" "$real")
+          if [ $? = 0 ]; then echo "pass: deploy-production.yml"; else echo "FAIL: deploy-production.yml"; fail=1; fi
           exit "$fail"

@@ -10,6 +10,9 @@
 #     push counts as "push:tags=release-*" only if it filters on exactly that tag and
 #     nothing else, and as "push" otherwise.
 #   - a job that calls a reusable workflow (uses:), whose environments this can't see
+#   - in a file whose allowlist line has the word deployment=false (stage I, R16), a job
+#     that names an environment without the mapping form and deployment: false, so it
+#     can't leave a deployment record
 #   - YAML that doesn't parse, or with duplicate keys
 # Environment names are compared lowercased and trimmed, as GitHub matches them.
 # Prints file names, environment names and verdicts only.
@@ -56,14 +59,18 @@ def load_allowlist(path):
             if name in allowed:
                 raise ValueError(f"allowlist line {n}: {name} listed twice")
             envs = {}
+            no_deploy = False
             for u in uses:
                 if u == "-":
+                    continue
+                if u == "deployment=false":
+                    no_deploy = True
                     continue
                 env, sep, trig = u.partition(":")
                 if not sep or not env or not trig:
                     raise ValueError(f"allowlist line {n}: bad entry")
                 envs[env.lower()] = set(trig.split(","))
-            allowed[name] = envs
+            allowed[name] = (envs, no_deploy)
     return allowed
 
 
@@ -98,7 +105,7 @@ def env_name(job_name, env):
     return env.strip().lower()
 
 
-def check_file(path, envs_allowed):
+def check_file(path, envs_allowed, no_deploy):
     problems = []
     with open(path, encoding="utf-8") as f:
         doc = yaml.load(f, Loader=NoDupLoader)
@@ -125,6 +132,8 @@ def check_file(path, envs_allowed):
         except ValueError as e:
             problems.append(str(e))
             continue
+        if no_deploy and not (isinstance(job["environment"], dict) and job["environment"].get("deployment") is False):
+            problems.append(f"job {job_name}: environment {env} without deployment: false")
         if env not in envs_allowed:
             problems.append(f"job {job_name}: environment {env} not allowed in this workflow")
             continue
@@ -153,7 +162,7 @@ def main():
             fail = 1
             continue
         try:
-            problems = check_file(path, allowed[name])
+            problems = check_file(path, *allowed[name])
         except (OSError, yaml.YAMLError, ValueError) as e:
             problems = [f"unreadable: {type(e).__name__}"]
         if problems:
