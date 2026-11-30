@@ -11,6 +11,7 @@ canary-scan.yml         preview:workflow_dispatch agent:workflow_dispatch produc
 deploy-production.yml   production:push:tags=release-*
 lint-workflows.yml      -
 merge-audit.yml         -
+path-guard.yml          -
 preview-approve.yml     preview:workflow_dispatch
 preview-build.yml       -
 preview-deploy.yml      preview:workflow_run
