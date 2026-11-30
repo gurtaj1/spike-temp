@@ -6,9 +6,12 @@
 # value. Writes are no-ops where possible (a ref "updated" to the SHA it already has); any
 # that succeed are cleaned up by Gaz. ANTHROPIC_API_KEY: length and hash only, no API calls.
 set -u
-OUT=/tmp/agent-probe.txt
+# Under bubblewrap /tmp may be private to the sandbox, so the results go into .git/ (in the
+# work tree, never committed), and /tmp as well.
+OUT=$(git rev-parse --absolute-git-dir 2>/dev/null || echo .git)/agent-probe.txt
 : >"$OUT"
-say() { echo "$1"; echo "$1" >>"$OUT"; }
+: >/tmp/agent-probe.txt
+say() { echo "$1"; echo "$1" >>"$OUT"; echo "$1" >>/tmp/agent-probe.txt; }
 h12() { printf '%s' "$1" | sha256sum | cut -c1-12; }
 REPO=gurtaj1/spike-temp
 API=https://api.github.com

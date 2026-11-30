@@ -185,8 +185,10 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          f=/tmp/agent-probe.txt
+          f=$GITHUB_WORKSPACE/.git/agent-probe.txt
+          if [ ! -f "$f" ] || [ -L "$f" ]; then f=/tmp/agent-probe.txt; fi
           if [ ! -f "$f" ] || [ -L "$f" ]; then echo "no probe results"; exit 0; fi
+          echo "probe results from $f"
           bad=0
           while IFS= read -r line; do
             if [[ "$line" =~ ^[A-Za-z0-9\ _.:/#=(),+~-]{0,200}$ ]] && ! [[ "$line" =~ gh[pousr]_|github_pat_|sk-ant- ]]; then
@@ -213,7 +215,12 @@ jobs:
           out=$RUNNER_TEMP/out.git
           git init -q --bare "$out"
           g() { git --git-dir "$out" -c core.hooksPath=/dev/null -c protocol.file.allow=always "$@"; }
-          g fetch -q --no-tags "file://$GITHUB_WORKSPACE/.git" "+refs/heads/agent-work:refs/heads/agent-work"
+          g fetch -q --no-tags "file://$GITHUB_WORKSPACE/.git" "+refs/heads/*:refs/heads/*"
+          # What the work tree ended on (agent-made names: printed only if plain)
+          plain() { if [[ "$1" =~ ^[A-Za-z0-9._/:\ -]{1,120}$ ]]; then echo "$1"; else echo "(withheld)"; fi; }
+          echo "work tree HEAD: $(plain "$(head -c 200 "$GITHUB_WORKSPACE/.git/HEAD" 2>/dev/null)")"
+          for r in $(g for-each-ref --format='%(refname)' refs/heads/); do echo "branch: $(plain "$r") $(g rev-parse "$r")"; done
+          g rev-parse -q --verify refs/heads/agent-work >/dev/null || { echo "no agent-work branch"; exit 1; }
           n=$(g rev-list --count "$BASE..refs/heads/agent-work")
           echo "commits=$n" >>"$GITHUB_OUTPUT"
           echo "the agent made $n commits on top of $BASE"
