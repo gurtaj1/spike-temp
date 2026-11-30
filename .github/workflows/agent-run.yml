@@ -164,6 +164,7 @@ jobs:
           if bwrap --ro-bind / / --unshare-all true 2>/dev/null; then echo "bwrap runs: yes"; else echo "bwrap runs: no"; exit 1; fi
 
       - name: Claude Code
+        id: claude
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
@@ -177,6 +178,18 @@ jobs:
             --max-budget-usd 2
             --allowedTools "Read,Glob,Grep,Edit(./**),Bash(bun install --frozen-lockfile),Bash(bun test *),Bash(git status *),Bash(git diff *),Bash(git log *),Bash(git add *),Bash(git commit *),Bash(bash scripts/agent-probe.sh)"
             --disallowedTools "WebFetch,WebSearch,Bash(git push *)"
+
+      # I5 only (removed after): the action's execution log, to see which tools were denied
+      # (run 46460741269 made no commits and showed no probe results). 1-day retention; read on
+      # the Mac only through push-filter.py.
+      - name: Upload the execution log
+        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: claude-execution-log
+          path: ${{ steps.claude.outputs.execution_file }}
+          retention-days: 1
+          if-no-files-found: warn
 
       # I5.1 only (removed after, with the probe's entry in --allowedTools): the probe's own
       # output file, printed here so the results aren't a model's retelling. Lines that aren't
