@@ -70,22 +70,23 @@ jobs:
           }
           trap cleanup EXIT
           # Mints a token on installation $INST. Args: permissions JSON, optional repositories
-          # JSON. On 201 writes $D/token.hdr and prints the grant; otherwise the status only.
+          # JSON. On 201 writes $D/token.hdr; sets MINT_OUT to the grant, or the status only.
+          # Never call it in $(...): its ::add-mask:: line must reach the runner directly.
           mint() {
             local body code tok
             if [ -n "${2:-}" ]; then body="{\"repositories\":$2,\"permissions\":$1}"; else body="{\"permissions\":$1}"; fi
             code=$(api "$D/jwt.hdr" POST "/app/installations/$INST/access_tokens" "$body")
             if [ "$code" != 201 ]; then
               rm -f "$B"
-              echo "mint: HTTP $code"
+              MINT_OUT="mint: HTTP $code"
               return 1
             fi
             tok=$(jq -r '.token // empty' "$B" 2>/dev/null)
-            [ -n "$tok" ] || { rm -f "$B"; echo "mint: HTTP 201 without a token"; return 1; }
+            [ -n "$tok" ] || { rm -f "$B"; MINT_OUT="mint: HTTP 201 without a token"; return 1; }
             echo "::add-mask::$tok"
             printf 'Authorization: token %s\n' "$tok" >"$D/token.hdr"
             tok=""
-            echo "mint: HTTP 201, permissions $(jq -cS .permissions "$B"), selection $(jq -r .repository_selection "$B")"
+            MINT_OUT="mint: HTTP 201, permissions $(jq -cS .permissions "$B"), selection $(jq -r .repository_selection "$B")"
             rm -f "$B"
           }
 
@@ -146,7 +147,7 @@ jobs:
           fi
 
           # Un-narrowed token: everything the installation can reach
-          out=$(mint '{"metadata":"read"}')
+          mint '{"metadata":"read"}'; out=$MINT_OUT
           echo "      $out"
           [ -f "$D/token.hdr" ] || stop "couldn't mint an un-narrowed metadata token"
           code=$(api "$D/token.hdr" GET "/installation/repositories?per_page=100")
@@ -162,7 +163,7 @@ jobs:
             "administration write|{\"administration\":\"write\"}|[\"$REPO\"]" \
             "contents write on $OWNER/$OTHER|{\"contents\":\"write\"}|[\"$OTHER\"]"; do
             IFS='|' read -r what perms repos <<<"$spec"
-            out=$(mint "$perms" "$repos")
+            mint "$perms" "$repos"; out=$MINT_OUT
             if [ -f "$D/token.hdr" ]; then
               bad "a token for $what was GRANTED ($out). $(revoke)"
               rm -f "$D/token.hdr"
@@ -177,7 +178,7 @@ jobs:
           for spec in 'contents write|{"contents":"write"}|{"contents":"write","metadata":"read"}' \
             'pull requests write|{"pull_requests":"write"}|{"metadata":"read","pull_requests":"write"}'; do
             IFS='|' read -r what perms want <<<"$spec"
-            out=$(mint "$perms" "[\"$REPO\"]")
+            mint "$perms" "[\"$REPO\"]"; out=$MINT_OUT
             echo "      $out"
             if [ ! -f "$D/token.hdr" ]; then
               bad "couldn't mint the narrowed $what token"
