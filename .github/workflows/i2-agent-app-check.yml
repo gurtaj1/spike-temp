@@ -1,0 +1,201 @@
+# Spike 2, stage I, I2.1. Checks the agent App (gurtaj1-spike2-agent) with its own key, which
+# lives only in the agent environment, changing nothing on GitHub except minting and revoking
+# its own short-lived tokens:
+#   - the App's settings (JWT): exactly contents write, pull requests write, metadata read; no
+#     webhook events; one installation, on gurtaj1, selected repositories, not suspended
+#   - tokens it must not get: issues, workflows, administration, or another repo (expect 422)
+#   - an un-narrowed token sees exactly 1 repo, spike-temp, so the installation is that alone
+#   - narrowed tokens (contents write; pull requests write) on spike-temp: what each was
+#     granted; then revoked, and the revoked token refused (401)
+# Prints HTTP codes, IDs, names, permission maps and counts only; never the key, the JWT, a
+# token or a response body. Tokens are masked as soon as they exist, and revoked on exit.
+name: i2-agent-app-check
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  agent-app-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: agent
+      deployment: false
+    steps:
+      - name: Agent App limits
+        shell: bash
+        env:
+          APP_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          APP_ID: ${{ vars.AGENT_APP_ID }}
+          CONTROL_TOKEN: ${{ github.token }}
+        run: |
+          set -u +e +o pipefail
+          umask 077
+          API=https://api.github.com
+          OWNER=gurtaj1
+          REPO=spike-temp
+          SLUG=gurtaj1-spike2-agent
+          OTHER=hello-world
+          D=$(mktemp -d)
+          B=$D/body.json
+          PASS=0; FAIL=0
+          ok() { PASS=$((PASS + 1)); echo "PASS  $1"; }
+          bad() { FAIL=$((FAIL + 1)); echo "FAIL  $1"; }
+          stop() { bad "$1"; echo "STOPPED: the checks below would test nothing."; echo "$PASS passed, $FAIL failed"; exit 1; }
+          # is <got> <want> <pass text> <fail text>
+          is() { if [ "$1" = "$2" ]; then ok "$3"; else bad "$4"; fi; }
+          # curl with a header file. Args: header file, method, path, optional JSON body.
+          # The body goes to $B; prints the HTTP status only.
+          api() {
+            local hdr=$1 method=$2 path=$3
+            shift 3
+            local args=(-q -sS -o "$B" -w '%{http_code}' --max-time 30 -X "$method" -H @"$hdr"
+              -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28')
+            [ $# -ge 1 ] && args+=(--data-binary "$1")
+            curl "${args[@]}" "$API$path" 2>/dev/null
+          }
+          b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          revoke() {
+            local code
+            [ -f "$D/token.hdr" ] || { echo "revoke: no token"; return 0; }
+            code=$(api "$D/token.hdr" DELETE /installation/token)
+            echo "revoke: HTTP $code"
+            [ "$code" = 204 ]
+          }
+          cleanup() {
+            [ -f "$D/token.hdr" ] && revoke >/dev/null
+            rm -rf "$D"
+          }
+          trap cleanup EXIT
+          # Mints a token on installation $INST. Args: permissions JSON, optional repositories
+          # JSON. On 201 writes $D/token.hdr and prints the grant; otherwise the status only.
+          mint() {
+            local body code tok
+            if [ -n "${2:-}" ]; then body="{\"repositories\":$2,\"permissions\":$1}"; else body="{\"permissions\":$1}"; fi
+            code=$(api "$D/jwt.hdr" POST "/app/installations/$INST/access_tokens" "$body")
+            if [ "$code" != 201 ]; then
+              rm -f "$B"
+              echo "mint: HTTP $code"
+              return 1
+            fi
+            tok=$(jq -r '.token // empty' "$B" 2>/dev/null)
+            [ -n "$tok" ] || { rm -f "$B"; echo "mint: HTTP 201 without a token"; return 1; }
+            echo "::add-mask::$tok"
+            printf 'Authorization: token %s\n' "$tok" >"$D/token.hdr"
+            tok=""
+            echo "mint: HTTP 201, permissions $(jq -cS .permissions "$B"), selection $(jq -r .repository_selection "$B")"
+            rm -f "$B"
+          }
+
+          # Inputs: the App ID's form, and a key openssl can read (raw PEM or base64 of one)
+          [[ "$APP_ID" =~ ^[1-9][0-9]{0,9}$ ]] || stop "AGENT_APP_ID missing or malformed"
+          ok "AGENT_APP_ID is set: $APP_ID"
+          if [[ "$APP_KEY" == "-----BEGIN"* ]]; then
+            printf '%s\n' "$APP_KEY" >"$D/key.pem"
+          else
+            printf '%s' "$APP_KEY" | base64 -d >"$D/key.pem" 2>/dev/null
+          fi
+          APP_KEY=""
+          openssl pkey -in "$D/key.pem" -noout 2>/dev/null || stop "AGENT_APP_PRIVATE_KEY isn't a private key"
+          bits=$(openssl pkey -in "$D/key.pem" -noout -text 2>/dev/null | sed -n 's/^Private-Key: (\([0-9]*\) bit.*/\1/p')
+          if [ "${bits:-0}" -ge 2048 ]; then ok "the key is RSA, $bits bits"; else bad "the key isn't RSA of 2048 bits or more"; fi
+          fp=$(openssl pkey -in "$D/key.pem" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)
+          echo "      public key fingerprint: SHA256:$fp (compare with the App's page)"
+
+          # JWT, valid 9 minutes, backdated 60 s
+          now=$(date +%s)
+          h=$(printf '%s' '{"alg":"RS256","typ":"JWT"}' | b64url)
+          p=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$APP_ID" | b64url)
+          s=$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$D/key.pem" 2>/dev/null | b64url)
+          rm -f "$D/key.pem"
+          [ -n "$s" ] || stop "signing the JWT failed"
+          echo "::add-mask::$h.$p.$s"
+          printf 'Authorization: Bearer %s.%s.%s\n' "$h" "$p" "$s" >"$D/jwt.hdr"
+          h=""; p=""; s=""
+
+          # The App's own settings
+          code=$(api "$D/jwt.hdr" GET /app)
+          [ "$code" = 200 ] || stop "GET /app with the JWT: HTTP $code"
+          echo "      app: id $(jq -r .id "$B"), slug $(jq -r .slug "$B"), owner $(jq -r .owner.login "$B"), installations $(jq -r .installations_count "$B")"
+          is "$(jq -r .id "$B")" "$APP_ID" "GitHub returns the App the JWT names" "GitHub returned a different App ID"
+          is "$(jq -r '"\(.slug) \(.owner.login)"' "$B")" "$SLUG $OWNER" "the App is $SLUG, owned by $OWNER" "the App's slug or owner is unexpected"
+          got=$(jq -cS .permissions "$B")
+          is "$got" '{"contents":"write","metadata":"read","pull_requests":"write"}' "the App has exactly contents write, pull requests write, metadata read" "the App's permissions are $got"
+          got=$(jq -c .events "$B")
+          is "$got" "[]" "the App subscribes to no webhook events" "the App subscribes to events $got"
+
+          code=$(api "$D/jwt.hdr" GET /app/installations)
+          got=$(jq -r '[.[] | "\(.id) \(.account.login) \(.repository_selection) suspended=\(.suspended_at)"] | join("; ")' "$B" 2>/dev/null)
+          echo "      installations: $got"
+          INST=$(jq -r 'if length == 1 then .[0].id else empty end' "$B" 2>/dev/null)
+          if [ "$code" = 200 ] && [[ "$INST" =~ ^[1-9][0-9]{0,11}$ ]] && [ "$got" = "$INST $OWNER selected suspended=null" ]; then
+            ok "one installation, $INST on $OWNER, selected repositories, not suspended"
+          else
+            stop "installations aren't exactly one on $OWNER with selected repositories (HTTP $code)"
+          fi
+
+          # Control for the other-repo refusal: the repo exists
+          code=$(printf 'header = "Authorization: Bearer %s"\n' "$CONTROL_TOKEN" |
+            curl -q -sS -K - -o "$B" -w '%{http_code}' --max-time 30 "$API/repos/$OWNER/$OTHER" 2>/dev/null)
+          if [ "$code" = 200 ] && [ "$(jq -r .full_name "$B")" = "$OWNER/$OTHER" ]; then
+            ok "control: $OWNER/$OTHER exists (HTTP 200)"
+          else
+            bad "control: $OWNER/$OTHER lookup gave HTTP $code, so the other-repo refusal tests nothing"
+          fi
+
+          # Un-narrowed token: everything the installation can reach
+          out=$(mint '{"metadata":"read"}')
+          echo "      $out"
+          [ -f "$D/token.hdr" ] || stop "couldn't mint an un-narrowed metadata token"
+          code=$(api "$D/token.hdr" GET "/installation/repositories?per_page=100")
+          got=$(jq -r '"\(.total_count) \([.repositories[].full_name] | join(","))"' "$B" 2>/dev/null)
+          is "$code $got" "200 1 $OWNER/$REPO" "the installation reaches exactly 1 repo, $OWNER/$REPO" "the installation reaches '$got' (HTTP $code)"
+          out=$(revoke)
+          is "$out" "revoke: HTTP 204" "metadata token revoked (204)" "revoking the metadata token gave '$out'"
+          rm -f "$D/token.hdr"
+
+          # Tokens the App must not get. A 201 would be a live token: revoked at once.
+          for spec in "issues write|{\"issues\":\"write\"}|[\"$REPO\"]" \
+            "workflows write|{\"workflows\":\"write\"}|[\"$REPO\"]" \
+            "administration write|{\"administration\":\"write\"}|[\"$REPO\"]" \
+            "contents write on $OWNER/$OTHER|{\"contents\":\"write\"}|[\"$OTHER\"]"; do
+            IFS='|' read -r what perms repos <<<"$spec"
+            out=$(mint "$perms" "$repos")
+            if [ -f "$D/token.hdr" ]; then
+              bad "a token for $what was GRANTED ($out). $(revoke)"
+              rm -f "$D/token.hdr"
+            elif [ "$out" = "mint: HTTP 422" ]; then
+              ok "refused a token for $what ($out)"
+            else
+              bad "a token for $what failed for another reason ($out)"
+            fi
+          done
+
+          # Narrowed tokens, as the push and open-pr jobs will mint them
+          for spec in 'contents write|{"contents":"write"}|{"contents":"write","metadata":"read"}' \
+            'pull requests write|{"pull_requests":"write"}|{"metadata":"read","pull_requests":"write"}'; do
+            IFS='|' read -r what perms want <<<"$spec"
+            out=$(mint "$perms" "[\"$REPO\"]")
+            echo "      $out"
+            if [ ! -f "$D/token.hdr" ]; then
+              bad "couldn't mint the narrowed $what token"
+              continue
+            fi
+            is "$out" "mint: HTTP 201, permissions $want, selection selected" "the narrowed $what token has exactly $want" "the narrowed $what token was granted something else"
+            code=$(api "$D/token.hdr" GET /installation/repositories)
+            got=$(jq -r '"\(.total_count) \([.repositories[].full_name] | join(","))"' "$B" 2>/dev/null)
+            is "$code $got" "200 1 $OWNER/$REPO" "the $what token sees exactly 1 repo, $OWNER/$REPO" "the $what token sees '$got' (HTTP $code)"
+            cp "$D/token.hdr" "$D/revoked.hdr"
+            out=$(revoke)
+            is "$out" "revoke: HTTP 204" "the $what token was revoked (204)" "revoking the $what token gave '$out'"
+            rm -f "$D/token.hdr"
+            code=$(api "$D/revoked.hdr" GET /installation/repositories)
+            is "$code" 401 "the revoked $what token is refused (401)" "the revoked $what token got HTTP $code"
+            rm -f "$D/revoked.hdr"
+          done
+
+          rm -f "$B"
+          echo "$PASS passed, $FAIL failed"
+          [ "$FAIL" = 0 ]
