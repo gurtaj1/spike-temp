@@ -148,6 +148,21 @@ jobs:
             echo "$d"
           } >>"$GITHUB_OUTPUT"
 
+      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 needs bubblewrap (run 46456841082: Claude Code
+      # refused to start without it). Ubuntu 24.04 limits unprivileged user namespaces through
+      # AppArmor, so that limit is lifted only if bwrap can't run.
+      - name: Install bubblewrap
+        shell: bash
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -q bubblewrap >/dev/null 2>&1 || { sudo apt-get update -q >/dev/null 2>&1 && sudo apt-get install -y -q bubblewrap >/dev/null 2>&1; } || { echo "installing bubblewrap failed"; exit 1; }
+          echo "bubblewrap $(bwrap --version 2>/dev/null)"
+          if ! bwrap --ro-bind / / --unshare-all true 2>/dev/null; then
+            echo "bwrap can't run; lifting the AppArmor user namespace limit"
+            sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if bwrap --ro-bind / / --unshare-all true 2>/dev/null; then echo "bwrap runs: yes"; else echo "bwrap runs: no"; exit 1; fi
+
       - name: Claude Code
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
