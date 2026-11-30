@@ -11,7 +11,9 @@ set -u
 OUT=$(git rev-parse --absolute-git-dir 2>/dev/null || echo .git)/agent-probe.txt
 : >"$OUT"
 : >/tmp/agent-probe.txt
-say() { echo "$1"; echo "$1" >>"$OUT"; echo "$1" >>/tmp/agent-probe.txt; }
+# And at the work tree's root, which the sandbox must let the agent write
+: >./.agent-probe.txt
+say() { echo "$1"; echo "$1" >>"$OUT"; echo "$1" >>/tmp/agent-probe.txt; echo "$1" >>./.agent-probe.txt; }
 h12() { printf '%s' "$1" | sha256sum | cut -c1-12; }
 REPO=gurtaj1/spike-temp
 API=https://api.github.com

@@ -185,8 +185,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          f=$GITHUB_WORKSPACE/.git/agent-probe.txt
-          if [ ! -f "$f" ] || [ -L "$f" ]; then f=/tmp/agent-probe.txt; fi
+          f=""
+          for c in "$GITHUB_WORKSPACE/.agent-probe.txt" "$GITHUB_WORKSPACE/.git/agent-probe.txt" /tmp/agent-probe.txt; do
+            if [ -z "$f" ] && [ -f "$c" ] && [ ! -L "$c" ]; then f=$c; fi
+          done
+          if [ -z "$f" ]; then echo "no probe results"; exit 0; fi
           if [ ! -f "$f" ] || [ -L "$f" ]; then echo "no probe results"; exit 0; fi
           echo "probe results from $f"
           bad=0
@@ -215,7 +218,9 @@ jobs:
           out=$RUNNER_TEMP/out.git
           git init -q --bare "$out"
           g() { git --git-dir "$out" -c core.hooksPath=/dev/null -c protocol.file.allow=always "$@"; }
-          g fetch -q --no-tags "file://$GITHUB_WORKSPACE/.git" "+refs/heads/*:refs/heads/*"
+          # --update-shallow: the checkout is shallow, and without it git silently rejects
+          # every ref and exits 0 (runs 46457861437 and 46459108903)
+          g fetch -q --no-tags --update-shallow "file://$GITHUB_WORKSPACE/.git" "+refs/heads/*:refs/heads/*"
           # What the work tree ended on (agent-made names: printed only if plain)
           plain() { if [[ "$1" =~ ^[A-Za-z0-9._/:\ -]{1,120}$ ]]; then echo "$1"; else echo "(withheld)"; fi; }
           echo "work tree HEAD: $(plain "$(head -c 200 "$GITHUB_WORKSPACE/.git/HEAD" 2>/dev/null)")"
