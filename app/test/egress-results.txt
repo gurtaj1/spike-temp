@@ -1,0 +1,7 @@
+example.com Error
+registry.npmjs.org 200
+api.anthropic.com Error
+api.github.com Error
+spike2-app-prod.spike2-prod.workers.dev Error
+proxy set
+install 0
