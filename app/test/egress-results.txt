@@ -1,0 +1,6 @@
+example.com 200 sha256=25ddf2c883e0
+registry.npmjs.org 200
+api.anthropic.com 401
+api.github.com 200
+spike2-app-prod.spike2-prod.workers.dev 200 sha256=89e197200483
+proxy unset
