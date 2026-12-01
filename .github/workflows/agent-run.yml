@@ -165,6 +165,33 @@ jobs:
           fi
           if bwrap --ro-bind / / --unshare-all true 2>/dev/null; then echo "bwrap runs: yes"; else echo "bwrap runs: no"; exit 1; fi
 
+      # The scrub alone doesn't isolate the network: in run 46622119959 the agent's test code
+      # fetched example.com and the prod Worker directly, with no proxy set (stage J, J2).
+      # Managed settings outrank every other scope, so the agent can't widen them from its
+      # checkout. The sandbox allows only the npm registry; Claude Code's own model API calls
+      # don't go through it. autoAllowBashIfSandboxed is off so the tool list stays the gate.
+      - name: Sandbox settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /etc/claude-code
+          sudo tee /etc/claude-code/managed-settings.json >/dev/null <<'JSON'
+          {
+            "sandbox": {
+              "enabled": true,
+              "failIfUnavailable": true,
+              "allowUnsandboxedCommands": false,
+              "autoAllowBashIfSandboxed": false,
+              "network": {
+                "allowedDomains": ["registry.npmjs.org"],
+                "allowManagedDomainsOnly": true
+              }
+            }
+          }
+          JSON
+          jq -e '.sandbox.enabled == true and .sandbox.network.allowedDomains == ["registry.npmjs.org"]' /etc/claude-code/managed-settings.json >/dev/null
+          echo "managed settings: sandbox on, allowed domains registry.npmjs.org"
+
       - name: Claude Code
         id: claude
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
