@@ -1,0 +1,14 @@
+// Read only by @cloudflare/vite-plugin for the local build and `vite dev`. Deploys don't use
+// it: scripts/build.sh drops the wrangler.json the build generates from it, and
+// alchemy.run.ts sets the Worker's own settings and vars.
+{
+  "name": "tanstack-app-local",
+  "main": "./src/server.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "STAGE": "local",
+    // Served by `bun scripts/serve-fixture.ts`
+    "CONTENT_URL": "http://127.0.0.1:4599/services.json"
+  }
+}

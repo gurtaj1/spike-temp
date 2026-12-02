@@ -8,3 +8,7 @@ CODEOWNERS
 app/alchemy.run.ts
 app/scripts/
 app/tsconfig.json
+tanstack/alchemy.run.ts
+tanstack/bunfig.toml
+tanstack/scripts/
+tanstack/tsconfig.json
