@@ -3,3 +3,4 @@ node_modules/
 .alchemy/
 .wrangler/
 .tanstack/
+.build/
