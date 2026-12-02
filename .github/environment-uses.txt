@@ -10,6 +10,7 @@ a7-token-limits.yml     preview:workflow_dispatch production:workflow_dispatch d
 c-readback.yml          preview:workflow_dispatch production:workflow_dispatch deployment=false
 canary-scan.yml         preview:workflow_dispatch agent:workflow_dispatch production:workflow_dispatch deployment=false
 deploy-production.yml   production:push:tags=release-*
+deploy-tanstack-production.yml production:push:tags=release-*
 i2-agent-app-check.yml  agent:workflow_dispatch deployment=false
 lint-workflows.yml      -
 merge-audit.yml         -
