@@ -10,6 +10,8 @@
 #   - in server/assets/, anything but top-level .js files, or a .js file that index.js
 #     doesn't import directly or through other chunks: Alchemy uploads every server .js as
 #     Worker code (item 129), so client JS planted there would run as Worker code
+#   - client/_headers or client/_redirects: Alchemy's Assets reads them as config for asset
+#     responses, which this app doesn't use
 #   - names outside [A-Za-z0-9._-], ".", "..", paths deeper than MAX_DEPTH, node_modules
 #   - any name starting with "." except the one folder client/.well-known
 #   - a file over MAX_FILE bytes, more than MAX_FILES files, or over MAX_TOTAL bytes in all
@@ -54,6 +56,9 @@ top=$(cd "$D" && find . -mindepth 1 -maxdepth 1 -print | sort | tr '\n' ' ')
 srv=$(cd "$D/server" && find . -mindepth 1 -maxdepth 1 -print | sort | tr '\n' ' ')
 [ "$srv" = "./assets ./index.js " ] || refuse "server/ must be exactly index.js, assets/"
 [ -f "$D/server/index.js" ] && [ -d "$D/server/assets" ] || refuse "wrong type in server/"
+
+[ ! -e "$D/client/_headers" ] && [ ! -e "$D/client/_redirects" ] ||
+  refuse "client/_headers or client/_redirects (Assets config files)"
 
 n=$(find "$D/server/assets" -mindepth 1 \( -type d -o ! -name '*.js' \) -print | wc -l | tr -d ' ')
 [ "$n" = 0 ] || refuse "server/assets/ must hold only top-level .js files ($n other entries)"

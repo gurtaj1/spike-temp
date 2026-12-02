@@ -11,5 +11,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src", "scripts", "vite.config.ts", "tailwind.config.ts"]
+  "include": ["src", "scripts", "vite.config.ts", "tailwind.config.ts", "alchemy.run.ts"]
 }
