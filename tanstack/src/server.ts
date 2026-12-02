@@ -9,10 +9,10 @@ import { isIndexable } from "./site";
 export default createServerEntry({
   async fetch(request) {
     const url = new URL(request.url);
-    const upstream =
-      env.ASSETS && url.pathname.startsWith("/assets/") ? await env.ASSETS.fetch(request) : await handler.fetch(request);
+    const isAsset = env.ASSETS !== undefined && url.pathname.startsWith("/assets/");
+    const upstream = isAsset && env.ASSETS ? await env.ASSETS.fetch(request) : await handler.fetch(request);
     const response = new Response(upstream.body, upstream);
-    if (env.ASSETS && url.pathname.startsWith("/assets/") && response.status === 200) {
+    if (isAsset && response.status === 200) {
       response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
     }
     if (isIndexable(env.STAGE, url.hostname)) {
