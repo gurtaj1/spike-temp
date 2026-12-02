@@ -1,0 +1,10 @@
+{
+  "source": "tanstack-fixture-v1",
+  "services": [
+    { "category": "general", "slug": "check-up", "title": "Check-up", "summary": "A full examination of teeth and gums." },
+    { "category": "general", "slug": "hygiene", "title": "Hygiene visit", "summary": "Scale and polish with a hygienist." },
+    { "category": "cosmetic", "slug": "whitening", "title": "Whitening", "summary": "Home whitening with custom trays." },
+    { "category": "orthodontics", "slug": "clear-aligners", "title": "Clear aligners", "summary": "Removable aligners for crowded teeth." },
+    { "category": "implants", "slug": "single-implant", "title": "Single implant", "summary": "One implant and crown for a missing tooth." }
+  ]
+}
